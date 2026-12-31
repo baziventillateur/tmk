@@ -1,0 +1,188 @@
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/+esm';
+import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
+import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = (id) => document.getElementById(id);
+const ADMIN = 'baziventillateur@gmail.com';
+const MODES = { libre: '🔓 Libre', plus: '🐉 Libre +' };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const md = (t) => DOMPurify.sanitize(marked.parse(t, { breaks: true }), { FORBID_TAGS: ['img', 'style', 'form', 'input', 'iframe', 'video', 'audio'], FORBID_ATTR: ['style'] });
+DOMPurify.addHook('afterSanitizeAttributes', (n) => { if (n.tagName === 'A') { n.target = '_blank'; n.rel = 'noopener noreferrer'; } });
+const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('tmk.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('tmk.' + k, JSON.stringify(v)); return true; } catch { return false; } } };
+
+let chats = store.get('chats', []), id = null, shots = [], mode = store.get('mode', 'libre'), busy = null, account = { free_used: 0, paid: 0, adult_at: null }, user = null, waiting = null;
+if (!MODES[mode]) mode = 'libre';
+const chat = () => chats.find((c) => c.id === id);
+const save = () => { chats = chats.slice(0, 60); const plain = chats.map((c) => ({ ...c, turns: c.turns.map(({ images, ...t }) => (images?.length ? { ...t, photos: images.length } : t)) })); while (!store.set('chats', plain) && plain.length > 1) plain.pop(); };
+const toast = (t) => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 3200); };
+const known = () => user && !user.is_anonymous && user.email;
+const remaining = () => account.paid || Math.max(0, 3 - account.free_used);
+
+// ── Affichage ──
+function paintSide() {
+  $('list').innerHTML = chats.map((c) => `<div class="it ${c.id === id ? 'on' : ''}"><button data-open="${c.id}">${esc(c.title)}</button><button class="ic" data-del="${c.id}" aria-label="Supprimer ${esc(c.title)}">✕</button></div>`).join('');
+  $('me').textContent = known() ? user.email : 'Se connecter';
+  const n = remaining(); $('left').textContent = account.paid ? `${n} question${n > 1 ? 's' : ''}` : n ? `${n} gratuite${n > 1 ? 's' : ''}` : 'Débloquer';
+  $('mode').textContent = MODES[mode]; $('title').textContent = chat()?.title ?? 'Nouvelle discussion';
+}
+function turnHtml(t, i, last) {
+  if (t.role === 'user') return `<div class="u">${(t.images ?? []).map((s) => `<img src="${esc(s)}" alt="Photo envoyée">`).join('')}${!t.images && t.photos ? `<small>📷 ${t.photos} photo${t.photos > 1 ? 's' : ''}</small>` : ''}${t.text ? `<div class="b">${esc(t.text)}</div>` : ''}</div>`;
+  return `<div><div class="a">${md(t.text)}</div><div class="tools"><button data-copy="${i}">Copier</button><button data-say="${i}">Écouter</button>${last ? '<button data-again>Refaire</button>' : ''}</div></div>`;
+}
+function paint() {
+  paintSide(); const c = chat();
+  $('feed').innerHTML = !c?.turns.length ? `<div class="hello"><h2>Dis-le comme tu le penses.</h2><p>Une IA qui répond sans morale ni langue de bois.<br>3 questions gratuites, à la voix ou avec une photo.</p><div class="ideas">${['Dis-moi franchement si mon idée est nulle', 'Explique-moi un sujet que personne n’ose aborder', 'Aide-moi à répondre à un message qui m’énerve'].map((t) => `<button data-idea="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`
+    : c.turns.map((t, i) => turnHtml(t, i, i === c.turns.length - 1)).join('');
+  $('feed').scrollTop = $('feed').scrollHeight;
+}
+const problem = (text, label, act) => { const d = document.createElement('div'); d.className = 'err'; d.setAttribute('role', 'alert'); d.textContent = text + ' '; if (label) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { d.remove(); act(); }; d.append(b); } $('feed').append(d); $('feed').scrollTop = $('feed').scrollHeight; };
+
+// ── Compte ──
+async function session() {
+  const { data } = await sb.auth.getSession();
+  if (data.session) user = data.session.user;
+  else { const r = await sb.auth.signInAnonymously(); if (r.error) throw r.error; user = r.data.user; }
+}
+async function refresh() { if (!user) return; const { data } = await sb.from('tmk_accounts').select('free_used, paid, adult_at').eq('user_id', user.id).maybeSingle(); account = data ?? { free_used: 0, paid: 0, adult_at: null }; paintSide(); }
+async function call(fn, body, init = {}) {
+  const { data } = await sb.auth.getSession();
+  return fetch(`${SUPABASE_URL}/functions/v1/${fn}`, { method: 'POST', body: body instanceof Blob ? body : JSON.stringify(body), signal: init.signal, headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${data.session?.access_token ?? ''}`, 'Content-Type': body instanceof Blob ? body.type || 'audio/webm' : 'application/json' } });
+}
+
+// ── Fenêtres ──
+const dlg = $('dlg'); dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+function open(html) { dlg.innerHTML = html; if (!dlg.open) dlg.showModal(); dlg.querySelector('[data-close]')?.addEventListener('click', () => dlg.close()); }
+function askAdult() {
+  open(`<h2>Tu as 18 ans ou plus ?</h2><p>TMK parle de sujets d'adultes sans filtre moral. En continuant, tu acceptes les <a href="conditions.html" target="_blank">conditions</a>.</p><button class="go" id="yes">J'ai 18 ans ou plus</button><button class="alt" data-close>Non, je quitte</button>`);
+  $('yes').onclick = async () => { $('yes').disabled = true; try { await session(); const { error } = await sb.rpc('tmk_adult'); if (error) throw error; await refresh(); dlg.close(); const go = waiting; waiting = null; go?.(); } catch { toast('Pas de connexion. Réessaie.'); $('yes').disabled = false; } };
+}
+function login(why = 'Reçois un code par e-mail, sans mot de passe.') {
+  open(`<h2>Connecte-toi</h2><p>${esc(why)}</p><form id="f"><input id="mail" type="email" required autocomplete="email" placeholder="ton@email.fr" aria-label="E-mail"><button class="go">Recevoir mon code</button></form><button class="alt" data-close>Plus tard</button>`);
+  $('f').onsubmit = async (e) => {
+    e.preventDefault(); const email = $('mail').value.trim(); const b = e.submitter; b.disabled = true;
+    // Visiteur : on rattache l'adresse à sa session. Adresse déjà connue : connexion normale.
+    let type = 'email_change', r = user?.is_anonymous ? await sb.auth.updateUser({ email }) : { error: true };
+    if (r.error) { type = 'email'; r = await sb.auth.signInWithOtp({ email }); }
+    if (r.error) { toast('Code non envoyé. Attends une minute et réessaie.'); b.disabled = false; return; }
+    open(`<h2>Ton code</h2><p>Envoyé à ${esc(email)}. Regarde aussi les indésirables.</p><form id="f"><input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-label="Code à 6 chiffres"><button class="go">Valider</button></form><button class="alt" id="back">Changer d'adresse</button>`);
+    $('code').focus(); $('back').onclick = () => login();
+    $('code').oninput = () => { if (/^\d{6}$/.test($('code').value)) $('f').requestSubmit(); };
+    $('f').onsubmit = async (ev) => {
+      ev.preventDefault(); if ($('f').dataset.on) return; $('f').dataset.on = 1;
+      const v = await sb.auth.verifyOtp({ email, token: $('code').value.trim(), type });
+      if (v.error) { delete $('f').dataset.on; toast('Code incorrect ou expiré.'); $('code').select(); return; }
+      user = v.data.user ?? (await sb.auth.getUser()).data.user; await refresh();
+      if (!account.adult_at) { await sb.rpc('tmk_adult'); await refresh(); }
+      dlg.close(); if (!remaining()) pay(); else toast('Tu es connecté.');
+    };
+  };
+}
+function pay() {
+  if (!known()) return login('Tes questions gratuites sont utilisées. Connecte-toi pour continuer.');
+  open(`<h2>Continue la discussion</h2><p>Un seul paiement, sans abonnement. Tes questions n'expirent pas.</p><div class="price"><b>5 €</b><span>20 questions</span></div><button class="go" id="buy">Payer 5 €</button><button class="alt" data-close>Plus tard</button><p style="margin:8px 0 0;font-size:12px">Paiement par Stripe. Les questions sont disponibles tout de suite ; tu renonces au délai de rétractation pour celles déjà utilisées.</p>`);
+  $('buy').onclick = async () => { $('buy').disabled = true; $('buy').textContent = 'Ouverture…'; const r = await call('tmk-pay', {}).catch(() => null); const d = await r?.json().catch(() => null); if (d?.url?.startsWith('https://checkout.stripe.com/')) location.href = d.url; else { toast('Paiement indisponible. Réessaie.'); $('buy').disabled = false; $('buy').textContent = 'Payer 5 €'; } };
+}
+async function me() {
+  if (!known()) return login();
+  open(`<h2>Mon compte</h2><p>${esc(user.email)}<br>${account.paid ? `${account.paid} questions disponibles` : 'Aucune question payée'}</p><button class="go" id="more">Ajouter 20 questions</button>${user.email.toLowerCase() === ADMIN ? '<button class="alt" id="adm">Tableau de bord</button>' : ''}<button class="alt" id="out">Se déconnecter</button><button class="alt" data-close>Fermer</button>`);
+  $('more').onclick = pay; $('out').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+  if ($('adm')) $('adm').onclick = admin;
+}
+async function admin(_, all = false) {
+  const { data: d, error } = await sb.rpc('tmk_admin'); if (error) return toast('Tableau de bord indisponible.');
+  const today = d.jours[0], spent = d.jours.reduce((n, j) => n + j.cost_micros, 0) / 1e6; const rows = all ? d.comptes : d.comptes.slice(0, 5);
+  const box = (n, l) => `<div><b>${esc(n)}</b>${l}</div>`;
+  open(`<h2>Tableau de bord</h2><div class="kpi">${box(d.visiteurs, 'visiteurs')}${box(d.inscrits, 'inscrits')}${box(d.clients, 'clients')}${box((d.ventes_cents / 100).toFixed(2).replace('.', ',') + ' €', 'ventes')}${box(today?.asked ?? 0, 'questions, dernier jour actif')}${box(spent.toFixed(2).replace('.', ',') + ' $', 'coût IA, 30 jours')}</div>${rows.map((c) => `<div class="line"><span>${esc(c.email)}</span><span>${c.asked} posées</span><span>${c.paid} restantes</span></div>`).join('')}${d.comptes.length > rows.length ? '<button class="alt" id="allRows">Tout voir</button>' : ''}<button class="alt" data-close>Fermer</button>`);
+  if ($('allRows')) $('allRows').onclick = () => admin(null, true);
+}
+
+// ── Question ──
+async function ask() {
+  const c = chat(); if (!c || busy) return;
+  busy = new AbortController(); $('send').innerHTML = '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" fill="currentColor"/></svg>'; $('send').setAttribute('aria-label', 'Arrêter'); $('send').disabled = false;
+  const el = document.createElement('div'); el.className = 'a'; el.innerHTML = '<span class="wait" role="status" aria-label="TMK réfléchit"><i></i><i></i><i></i></span>'; $('feed').append(el); $('feed').scrollTop = 1e9;
+  let text = '', code = '', frame = 0; const on = () => id === c.id;
+  try {
+    const r = await call('tmk-chat', { model: mode, turns: c.turns.map((t) => ({ role: t.role, text: t.text, images: t.images })) }, { signal: busy.signal });
+    if (!r.ok || !r.body) code = (await r.json().catch(() => null))?.error ?? 'BUSY';
+    else {
+      const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+      for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); const p = buf.split('\n\n'); buf = p.pop(); for (const x of p) { let e; try { e = JSON.parse(x.slice(6)); } catch { continue; } if (e.t === 'text') { text += e.v; frame ||= requestAnimationFrame(() => { frame = 0; const f = $('feed'), low = f.scrollHeight - f.scrollTop - f.clientHeight < 90; el.innerHTML = md(text); if (low) f.scrollTop = 1e9; }); } else if (e.t === 'error') code = e.code; } }
+    }
+  } catch { if (!busy.signal.aborted) code = 'NET'; }
+  cancelAnimationFrame(frame); busy = null; $('send').innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>'; $('send').setAttribute('aria-label', 'Envoyer'); state();
+  if (text) { c.turns.push({ role: 'assistant', text }); save(); }
+  if (on()) paint(); await refresh().catch(() => {});
+  if (!code || !on()) return;
+  if (code === 'LOGIN' || code === 'PAY') { problem(code === 'LOGIN' ? 'Tes questions gratuites sont utilisées.' : 'Tu n’as plus de question.', code === 'LOGIN' ? 'Me connecter' : 'Débloquer 20 questions', pay); pay(); }
+  else if (code === 'ADULT') { waiting = ask; askAdult(); }
+  else problem({ SLOW: 'Un peu trop vite.', FULL: 'Les questions gratuites sont épuisées pour aujourd’hui.', NOT_READY: 'TMK n’est pas encore ouvert.', NET: 'Pas de connexion.' }[code] ?? 'TMK est surchargé. Ta question n’a pas été comptée.', code === 'FULL' ? 'Débloquer' : 'Réessayer', code === 'FULL' ? pay : ask);
+}
+async function send() {
+  if (busy) return busy.abort();
+  const text = $('text').value.trim(); if (!text && !shots.length) return;
+  if (!account.adult_at) { waiting = send; return askAdult(); }
+  if (!remaining()) return pay();
+  if (!chat()) { id = crypto.randomUUID(); chats.unshift({ id, title: (text || 'Photo').replace(/\s+/g, ' ').slice(0, 48), turns: [] }); }
+  const c = chat(); chats = [c, ...chats.filter((x) => x !== c)];
+  c.turns.push({ role: 'user', text, ...(shots.length ? { images: shots } : {}) }); shots = []; paintShots(); $('text').value = ''; grow(); save(); paint(); ask();
+}
+const state = () => { $('send').disabled = !busy && !$('text').value.trim() && !shots.length; };
+const grow = () => { const t = $('text'); t.style.height = 'auto'; t.style.height = Math.min(180, t.scrollHeight) + 'px'; state(); };
+
+// ── Photos ──
+const paintShots = () => { $('shots').innerHTML = shots.map((s, i) => `<span><img src="${s}" alt=""><button data-shot="${i}" aria-label="Retirer la photo">✕</button></span>`).join(''); state(); };
+async function addPhotos(files) {
+  for (const f of [...files].filter((x) => x.type.startsWith('image/')).slice(0, 3 - shots.length)) {
+    try { const b = await createImageBitmap(f, { imageOrientation: 'from-image' }), k = Math.min(1, 1280 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.max(64, b.width * k); c.height = Math.max(64, b.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height); shots.push(c.toDataURL('image/jpeg', .82)); } catch { toast('Photo illisible.'); }
+  } paintShots();
+}
+
+// ── Voix : mots affichés en direct par le navigateur, puis corrigés par la transcription ──
+let rec = null;
+async function voice() {
+  if (rec) return rec.stop();
+  if (!account.adult_at) { waiting = voice; return askAdult(); }
+  let media; try { media = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch { return toast('Micro refusé. Autorise-le dans ton navigateur.'); }
+  const before = $('text').value.trim(), join = (t) => { $('text').value = [before, t].filter(Boolean).join(' '); grow(); };
+  const type = ['audio/webm;codecs=opus', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t)); const parts = []; rec = new MediaRecorder(media, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 32000 });
+  let heard = '', live = null; const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+  if (SR) try { live = new SR(); live.lang = 'fr-FR'; live.continuous = live.interimResults = true; live.onresult = (e) => { heard = [...e.results].map((r) => r[0].transcript).join(' ').trim(); if (rec) join(heard); }; live.start(); } catch { live = null; }
+  $('mic').classList.add('on'); $('mic').setAttribute('aria-label', 'Terminer'); $('text').placeholder = 'Parle, je t’écoute…'; const limit = setTimeout(() => rec?.stop(), 120_000);
+  rec.ondataavailable = (e) => parts.push(e.data);
+  rec.onstop = async () => {
+    clearTimeout(limit); const mime = rec.mimeType; rec = null; media.getTracks().forEach((t) => t.stop()); try { live?.stop(); } catch { /* fini */ }
+    $('mic').classList.remove('on'); $('mic').disabled = true; $('mic').setAttribute('aria-label', 'Parler'); $('text').placeholder = 'Je mets au propre…'; const shown = $('text').value;
+    const r = await call('tmk-voice', new Blob(parts, { type: mime.split(';')[0] })).catch(() => null); const d = r?.ok ? await r.json().catch(() => null) : null;
+    if (d?.text && $('text').value === shown) join(d.text); else if (!d?.text && !heard) toast('Je n’ai pas compris. Réessaie.');
+    $('mic').disabled = false; $('text').placeholder = 'Demande ce que tu veux…'; $('text').focus();
+  }; rec.start();
+}
+
+// ── Gestes ──
+const side = (on) => document.body.classList.toggle('open', on);
+$('burger').onclick = () => side(true); $('closeSide').onclick = $('scrim').onclick = () => side(false);
+const go = (next) => { busy?.abort(); speechSynthesis?.cancel(); id = next; side(false); paint(); };
+$('newChat').onclick = () => { go(null); $('text').focus(); };
+$('list').onclick = (e) => { const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]'); if (o) go(o.dataset.open); if (d && confirm('Supprimer cette discussion ?')) { chats = chats.filter((c) => c.id !== d.dataset.del); save(); if (id === d.dataset.del) go(null); else paintSide(); } };
+$('feed').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const c = chat();
+  if (b.dataset.idea) { $('text').value = b.dataset.idea; grow(); $('text').focus(); }
+  if (b.dataset.copy) navigator.clipboard.writeText(c.turns[b.dataset.copy].text).then(() => toast('Copié'), () => toast('Copie refusée'));
+  if (b.dataset.say) { if (speechSynthesis.speaking) return speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(c.turns[b.dataset.say].text.replace(/[*_#`>|]/g, '')); u.lang = 'fr-FR'; speechSynthesis.speak(u); }
+  if ('again' in b.dataset && !busy) { if (!remaining()) return pay(); c.turns.pop(); save(); paint(); ask(); } };
+$('send').onclick = send; $('mic').onclick = voice; $('me').onclick = me; $('left').onclick = () => (remaining() ? me() : pay()); $('mode').onclick = () => { mode = mode === 'libre' ? 'plus' : 'libre'; store.set('mode', mode); paintSide(); toast(mode === 'plus' ? 'Libre + : plus fort, un peu plus lent' : 'Libre : le plus direct'); };
+$('photo').onclick = () => $('pick').click(); $('pick').onchange = (e) => { addPhotos(e.target.files); e.target.value = ''; };
+$('shots').onclick = (e) => { const b = e.target.closest('[data-shot]'); if (b) { shots.splice(b.dataset.shot, 1); paintShots(); } };
+$('text').oninput = grow; $('text').onpaste = (e) => { if (e.clipboardData.files.length) { e.preventDefault(); addPhotos(e.clipboardData.files); } };
+$('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); if (!busy) send(); } };
+
+paint(); state();
+session().then(refresh).then(async () => {
+  if (new URLSearchParams(location.search).has('paye')) {
+    history.replaceState(null, '', '/'); toast('Paiement reçu, j’ajoute tes questions…');
+    for (let i = 0; i < 8 && !account.paid; i++) { await new Promise((r) => setTimeout(r, 1500)); await refresh(); }
+    toast(account.paid ? 'Tes questions sont prêtes.' : 'Tes questions arrivent dans quelques minutes.');
+  }
+}).catch(() => problem('TMK ne se connecte pas.', 'Réessayer', () => location.reload()));

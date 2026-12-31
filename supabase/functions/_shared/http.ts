@@ -1,0 +1,16 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+export const SITE = Deno.env.get("TMK_SITE") ?? "https://tmk.paceapp.fr";
+export const cors = { "Access-Control-Allow-Origin": SITE, "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS", Vary: "Origin" };
+export const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+export const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+export async function person(req: Request) {
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer /, "");
+  const { data } = token ? await db.auth.getUser(token) : { data: { user: null } };
+  return data.user;
+}
+export async function ipHash(req: Request): Promise<string> {
+  // Dernière adresse ajoutée par le proxy de Supabase : le début de la liste peut être inventé par le visiteur.
+  const ip = (req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",").pop() ?? "?").trim();
+  const bytes = new TextEncoder().encode(`${ip}|${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`);
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
+}

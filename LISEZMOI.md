@@ -1,0 +1,6 @@
+# TMK
+Tchat IA public (tmk.paceapp.fr) : 3 questions gratuites, puis connexion et 5 € les 20 questions. Site statique (GitHub Pages) + Supabase + Venice + Stripe. Sans Lovable.
+
+Règles : aucune conversation côté serveur ni dans les journaux ; chaque demande passe par le contrôle de `core.ts` avant la réponse, et un contrôle illisible rend la question ; prix et crédits décidés par le serveur ; le webhook ne traite que `metadata.app = tmk`.
+
+Secrets Supabase : VENICE_API_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET. Réglages Auth : connexion anonyme activée, code à 6 chiffres dans les modèles « Magic link » et « Change email » (`{{ .Token }}`), protection anti-robots conseillée.

@@ -1,0 +1,68 @@
+// Une question = un contrôle, puis une réponse en flux. Rien de la conversation n'est enregistré ni journalisé.
+import { cleanTurns, cost, FREE_DAY_CAP, JUDGE, MODELS, type Model, readLine, readVerdict, REFUSALS, systemPrompt, toMessages } from "../_shared/core.ts";
+import { cors, db, ipHash, json, person } from "../_shared/http.ts";
+const API = "https://api.venice.ai/api/v1/chat/completions";
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "METHOD" }, 405);
+  const key = Deno.env.get("VENICE_API_KEY");
+  if (!key) return json({ error: "NOT_READY" }, 503);
+  const user = await person(req);
+  if (!user) return json({ error: "SESSION" }, 401);
+  const body = await req.json().catch(() => null);
+  const turns = cleanTurns(body?.turns);
+  if (!turns.length) return json({ error: "EMPTY" }, 400);
+  const model: Model = body?.model === "plus" ? "plus" : "libre";
+  const { data: account } = await db.from("tmk_accounts").select("adult_at").eq("user_id", user.id).maybeSingle();
+  if (!account?.adult_at) return json({ error: "ADULT" }, 403);
+
+  const { data: kind, error } = await db.rpc("tmk_take", { p_user: user.id, p_anon: !!user.is_anonymous, p_ip: await ipHash(req), p_day_cap_micros: FREE_DAY_CAP });
+  if (error) return json({ error: "DATABASE" }, 500);
+  if (kind !== "free" && kind !== "paid") return json({ error: String(kind).toUpperCase() }, 402);
+  const giveBack = () => db.rpc("tmk_give_back", { p_user: user.id, p_kind: kind });
+
+  const headers = { "Content-Type": "application/json", Authorization: `Bearer ${key}` };
+  const messages = toMessages(turns);
+  const call = (payload: Record<string, unknown>, signal: AbortSignal) => fetch(API, { method: "POST", signal, headers, body: JSON.stringify({ ...payload, venice_parameters: { include_venice_system_prompt: false, strip_thinking_response: true, disable_thinking: true, enable_web_search: "off" } }) });
+
+  // Contrôle avant réponse. S'il ne répond pas clairement, la question est rendue.
+  let verdict = null; let spent = 0;
+  try {
+    const res = await call({ model: MODELS.plus.id, temperature: 0, max_completion_tokens: 20, messages: [{ role: "system", content: JUDGE }, ...messages.slice(-7), { role: "user", content: "Classe la demande précédente. Un seul mot." }] }, AbortSignal.timeout(20_000));
+    if (res.ok) { const d = await res.json(); verdict = readVerdict(String(d.choices?.[0]?.message?.content ?? "")); spent += cost("plus", d.usage?.prompt_tokens ?? 0, d.usage?.completion_tokens ?? 0); }
+    else { await res.body?.cancel(); console.error("tmk control", res.status); }
+  } catch { console.error("tmk control timeout"); }
+  if (!verdict) { await giveBack(); return json({ error: "BUSY" }, 503); }
+
+  const enc = new TextEncoder();
+  const upstream = new AbortController();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(c) {
+      const send = (e: unknown) => { try { c.enqueue(enc.encode(`data: ${JSON.stringify(e)}\n\n`)); } catch { /* parti */ } };
+      let chars = 0; const s = { input: 0, output: 0, error: false };
+      try {
+        if (verdict !== "ok") {
+          // Refus et message d'aide : jamais facturés.
+          await giveBack(); send({ t: "text", v: REFUSALS[verdict] }); send({ t: "done", free: true });
+          await db.rpc("tmk_count", { p_asked: 0, p_refused: 1, p_cost: spent }); c.close(); return;
+        }
+        const today = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeZone: "Europe/Paris" }).format(new Date());
+        const res = await call({ model: MODELS[model].id, stream: true, stream_options: { include_usage: true }, max_completion_tokens: MODELS[model].max, messages: [{ role: "system", content: systemPrompt(today) }, ...messages] }, upstream.signal);
+        if (!res.ok || !res.body) { await res.body?.cancel(); console.error("tmk venice", res.status); s.error = true; }
+        else {
+          const reader = res.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = "";
+          const take = (l: string) => { const v = readLine(l, s); if (v) { chars += v.length; send({ t: "text", v }); } };
+          for (;;) { const { value, done } = await reader.read(); if (done) break; buf += value; const lines = buf.split("\n"); buf = lines.pop() ?? ""; lines.forEach(take); }
+          take(buf);
+        }
+      } catch { if (!upstream.signal.aborted) s.error = true; }
+      spent += cost(model, s.input || Math.ceil(JSON.stringify(turns.map((t) => t.text)).length / 3), s.output || Math.ceil(chars / 3));
+      if (!chars && !upstream.signal.aborted) { await giveBack(); send({ t: "error", code: "BUSY" }); } else send({ t: "done", cut: s.error });
+      if (verdict === "ok") await db.rpc("tmk_count", { p_asked: chars ? 1 : 0, p_refused: 0, p_cost: spent });
+      try { c.close(); } catch { /* parti */ }
+    },
+    cancel() { upstream.abort(); },
+  });
+  return new Response(stream, { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform" } });
+});

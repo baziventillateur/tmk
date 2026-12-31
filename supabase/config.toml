@@ -1,0 +1,2 @@
+[functions.tmk-stripe]
+verify_jwt = false
