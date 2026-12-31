@@ -2,11 +2,13 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.13';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.14';
+import { dictee } from './voix.js?v=1.14';
 
-// Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et l'import de bienvenue.js.
-const VERSION = '1.13';
+// Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js et voix.js.
+const VERSION = '1.14';
 const VERSIONS = [
+  ['1.14', '31/12/2026 19:35', 'Dictée en direct : tes mots s’affichent pendant que tu parles, avec l’onde de ta voix, puis ils sont corrigés'],
   ['1.13', '31/12/2026 18:48', 'TMK s’installe comme une appli, avec notifications et présentation. L’équipe peut relire les échanges, sans ton nom'],
   ['1.12', '31/12/2026 18:33', 'Conditions de vente et mentions légales complétées'],
   ['1.11', '31/12/2026 18:10', 'Petites améliorations d’affichage'],
@@ -224,6 +226,7 @@ async function ask() {
   else if (!text) problem({ SLOW: 'Un peu trop vite.', FULL: 'Les questions gratuites sont épuisées pour aujourd’hui.', BLOCKED: 'Ce compte est suspendu.', PAUSED: 'Ton compte est en pause. Réessaie dans quelques jours.', STOP: 'Trop de demandes sans réponse aujourd’hui. Reviens demain. En cas de détresse, appelle le 3114, jour et nuit.', NOT_READY: 'TMK n’est pas encore ouvert.', NET: 'Pas de connexion.' }[code] ?? 'TMK est surchargé. Ta question n’a pas été comptée.', ['BLOCKED', 'PAUSED', 'STOP'].includes(code) ? '' : code === 'FULL' ? 'Débloquer' : 'Réessayer', code === 'FULL' ? pay : ask);
 }
 async function send() {
+  if (rec) return finVoix(true);
   const text = $('text').value.trim();
   if (busy) { const next = busy.received && (text || shots.length); busy.abort(); if (!next) return; while (busy) await new Promise((r) => setTimeout(r, 20)); } // réponse déjà reçue : on l'affiche en entier et la nouvelle question part
   if (!text && !shots.length) return;
@@ -233,7 +236,7 @@ async function send() {
   const c = chat(); chats = [c, ...chats.filter((x) => x !== c)];
   c.turns.push({ role: 'user', text, ...(shots.length ? { images: shots } : {}) }); shots = []; paintShots(); $('text').value = ''; grow(); save(); paint(); $('feed').lastElementChild.classList.add('in'); ask();
 }
-const state = () => { $('send').disabled = !busy && !$('text').value.trim() && !shots.length; };
+const state = () => { $('send').disabled = !busy && !rec && !$('text').value.trim() && !shots.length; };
 const grow = () => { const t = $('text'); t.style.height = 'auto'; t.style.height = Math.min(180, t.scrollHeight) + 'px'; state(); };
 
 // ── Photos ──
@@ -244,25 +247,36 @@ async function addPhotos(files) {
   } paintShots();
 }
 
-// ── Voix : mots affichés en direct par le navigateur, puis corrigés par la transcription ──
-let rec = null;
+// ── Voix : les mots s'affichent pendant qu'on parle, puis la transcription les corrige (voix.js) ──
+let rec = null, corr = 0; const barres = Array(90).fill(0);
+const voix = async (corps) => { const r = await call('tmk-voice', corps).catch(() => null); const d = r?.ok ? await r.json().catch(() => null) : null; return d?.text?.trim() || null; };
+const onde = (v, ms) => {
+  barres.push(v); barres.shift(); const c = $('onde'), k = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; if (c.width !== Math.round(w * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); }
+  const x = c.getContext('2d'), n = Math.min(90, Math.floor(w / 5)); x.setTransform(k, 0, 0, k, 0, 0); x.clearRect(0, 0, w, h); x.fillStyle = getComputedStyle($('mic')).backgroundColor;
+  for (let i = 0; i < n; i++) { const b = Math.max(3, (barres[90 - n + i] * .92 + .05 * Math.sin(ms / 160 + i * .7) + .05) * h); x.globalAlpha = .3 + .7 * i / n; x.beginPath(); x.roundRect(w - (n - i) * 5, (h - b) / 2, 3, b, 1.5); x.fill(); }
+  $('duree').textContent = `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+};
+const micro = (on) => { $('box').classList.toggle('rec', on); $('mic').classList.toggle('on', on); $('mic').setAttribute('aria-label', on ? 'Terminer la dictée' : 'Parler'); $('text').readOnly = on; $('text').placeholder = on ? 'Parle, je t’écoute…' : 'Demande ce que tu veux…'; if (!on) barres.fill(0); state(); };
 async function voice() {
-  if (rec) return rec.stop();
-  if (!account.adult_at) { waiting = voice; return askAdult(); }
-  let media; try { media = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch { return toast('Micro refusé. Autorise-le dans ton navigateur.'); }
-  const before = $('text').value.trim(), join = (t) => { $('text').value = [before, t].filter(Boolean).join(' '); grow(); };
-  const type = ['audio/webm;codecs=opus', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t)); const parts = []; rec = new MediaRecorder(media, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 32000 });
-  let heard = '', live = null; const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition;
-  if (SR) try { live = new SR(); live.lang = 'fr-FR'; live.continuous = live.interimResults = true; live.onresult = (e) => { heard = [...e.results].map((r) => r[0].transcript).join(' ').trim(); if (rec) join(heard); }; live.start(); } catch { live = null; }
-  $('mic').classList.add('on'); $('mic').setAttribute('aria-label', 'Terminer'); $('text').placeholder = 'Parle, je t’écoute…'; const limit = setTimeout(() => rec?.stop(), 120_000);
-  rec.ondataavailable = (e) => parts.push(e.data);
-  rec.onstop = async () => {
-    clearTimeout(limit); const mime = rec.mimeType; rec = null; media.getTracks().forEach((t) => t.stop()); try { live?.stop(); } catch { /* fini */ }
-    $('mic').classList.remove('on'); $('mic').disabled = true; $('mic').setAttribute('aria-label', 'Parler'); $('text').placeholder = 'Je mets au propre…'; const shown = $('text').value;
-    const r = await call('tmk-voice', new Blob(parts, { type: mime.split(';')[0] })).catch(() => null); const d = r?.ok ? await r.json().catch(() => null) : null;
-    if (d?.text && $('text').value === shown) join(d.text); else if (!d?.text && !heard) toast('Je n’ai pas compris. Réessaie.');
-    $('mic').disabled = false; $('text').placeholder = 'Demande ce que tu veux…'; $('text').focus();
-  }; rec.start();
+  if (rec) return finVoix();
+  if (busy) return; if (!account.adult_at) { waiting = voice; return askAdult(); }
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('La dictée ne marche pas sur ce navigateur.');
+  const before = $('text').value.trim(), join = (t) => { $('text').value = [before, t].filter(Boolean).join(' '); grow(); $('text').scrollTop = 1e6; };
+  const d = dictee({ texte: (t, plus) => { if (rec?.d === d) join(plus ? `${t} …`.trim() : t); }, niveau: (v, ms) => rec?.d === d && onde(v, ms), fin: (r) => { if (rec?.d !== d) return; if (r === 'micro') { annule(); toast('Micro refusé. Autorise-le dans ton navigateur.'); } else finVoix(); } }, voix);
+  rec = { d, join, before }; corr++; micro(true); navigator.vibrate?.(12); onde(0, 0);
+  try { await d.demarrer(); } catch { if (rec?.d === d) { annule(); toast('Micro refusé. Autorise-le dans ton navigateur.'); } }
+}
+const annule = () => { const r = rec; if (!r) return; rec = null; r.d.annuler(); r.join(''); micro(false); };
+/** Fin : le texte reste affiché tout de suite, la correction le remplace si personne n'y a touché. « vite » : on envoie sans attendre la correction. */
+async function finVoix(vite = false) {
+  const r = rec, n = corr; if (!r || r.stop) return; r.stop = true; navigator.vibrate?.(12); $('mic').disabled = true;
+  const f = await r.d.terminer(); let t = f.texte; if (rec !== r) { $('mic').disabled = false; return; }
+  if (!t || f.mode === 'serveur') { if (vite || !f.son) t = await f.suite(); }
+  rec = null; micro(false); $('mic').disabled = false; r.join(t); if (vite) { if (t) return send(); return toast('Je n’ai rien entendu. Réessaie.'); }
+  const vu = $('text').value; $('box').classList.add('corrige'); if (!t) $('text').placeholder = 'J’écris ce que tu as dit…';
+  const mieux = f.son?.size > 1500 ? await voix(f.son) : t.split(' ').length > 3 ? await voix({ texte: t }) : null;
+  const final = mieux || t || await f.suite(); if (corr !== n) return; $('box').classList.remove('corrige'); $('text').placeholder = 'Demande ce que tu veux…';
+  if (!final) return toast('Je n’ai rien entendu. Réessaie.'); if ($('text').value === vu) r.join(final); if (matchMedia('(pointer:fine)').matches) $('text').focus();
 }
 
 // ── Mises à jour (même principe que Malino) : vérification discrète, bandeau, bouton « Vérifier » ──
@@ -301,7 +315,7 @@ $('feed').onclick = (e) => { const b = e.target.closest('button'); if (!b) retur
   if (b.dataset.copy) navigator.clipboard.writeText(c.turns[b.dataset.copy].text).then(() => toast('Copié'), () => toast('Copie refusée'));
   if (b.dataset.say) { if (speechSynthesis.speaking) return speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(c.turns[b.dataset.say].text.replace(/[*_#`>|]/g, '')); u.lang = 'fr-FR'; speechSynthesis.speak(u); }
   if ('again' in b.dataset && !busy) { if (!remaining()) return pay(); c.turns.pop(); save(); paint(); ask(); } };
-$('send').onclick = send; $('mic').onclick = voice; $('me').onclick = me; $('left').onclick = () => (remaining() ? me() : pay());
+$('send').onclick = send; $('mic').onclick = () => voice(); $('micX').onclick = annule; $('me').onclick = me; $('left').onclick = () => (remaining() ? me() : pay());
 $('photo').onclick = () => $('pick').click(); $('pick').onchange = (e) => { addPhotos(e.target.files); e.target.value = ''; };
 $('shots').onclick = (e) => { const b = e.target.closest('[data-shot]'); if (b) { shots.splice(b.dataset.shot, 1); paintShots(); } };
 $('text').oninput = grow; $('text').onpaste = (e) => { if (e.clipboardData.files.length) { e.preventDefault(); addPhotos(e.clipboardData.files); } };

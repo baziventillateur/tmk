@@ -18,3 +18,5 @@ Support : Tidio (même compte que PaceApp), chargé au clic seulement, visiteurs
 Charte : deux couleurs (vert profond, menthe) et `--hot` pour l'action principale seulement ; la liste des endroits permis est en tête du bloc « Charte » de style.css.
 
 Appli : `sw.js` (cache, notifications), `bienvenue.js` (installation, notifications, présentation). Clés d'envoi créées par `tmk-push` dans `tmk_push_keys`, jamais ailleurs.
+
+Dictée : `voix.js`, trois façons selon l'appareil (mots du navigateur + enregistrement, mots du navigateur seuls, petits passages transcrits). Le choix est retenu dans `localStorage` `tmk.micro`. `tmk-voice` transcrit le son ou remet au propre un texte dicté.

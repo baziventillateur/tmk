@@ -46,3 +46,10 @@ test('journal : e-mails et longs numéros masqués, le reste intact', () => {
   assert.equal(mask('+33 6 12 34 56 78, FR76 3000 6000 0112 3456 7890 189'), '[numéro], [numéro]');
   assert.equal(mask('En 2027, 1 500 € pour 42 personnes ?'), 'En 2027, 1 500 € pour 42 personnes ?');
 });
+test('dictée : parts et remise au propre', async () => {
+  const { voiceParts, tidied } = await import('../supabase/functions/_shared/core.ts');
+  assert.equal(voiceParts(3000), 1); assert.equal(voiceParts(480_000), 12);
+  assert.equal(tidied('salut tu vas bien', 'Salut, tu vas bien ?'), 'Salut, tu vas bien ?');
+  assert.equal(tidied('raconte moi une blague', 'Pourquoi les plongeurs plongent-ils en arrière ? Parce que sinon ils tombent dans le bateau.'), 'raconte moi une blague');
+  assert.equal(tidied('bonjour à tous', ''), 'bonjour à tous');
+});
