@@ -16,7 +16,8 @@ Deno.serve(async (req) => {
   }
   // Questions gratuites réellement disponibles ici : le navigateur ne peut pas le savoir seul (fenêtre privée).
   if (body?.etat) {
-    const { data } = await db.rpc("tmk_free_left", { p_user: user.id, p_anon: !!user.is_anonymous, p_ip: await ipHash(req), p_device: await ipHash(req, true) });
+    const { data, error } = await db.rpc("tmk_free_left", { p_user: user.id, p_anon: !!user.is_anonymous, p_ip: await ipHash(req), p_device: await ipHash(req, true) });
+    if (error || !data) return json({ error: "DATABASE" }, 500);
     return json({ libres: data?.[0] ?? 0, ensuite: data?.[1] ?? 0 });
   }
   const key = Deno.env.get("VENICE_API_KEY");
@@ -44,7 +45,7 @@ Deno.serve(async (req) => {
     if (res.ok) { const d = await res.json(); verdict = readVerdict(String(d.choices?.[0]?.message?.content ?? "")); spent += cost("plus", d.usage?.prompt_tokens ?? 0, d.usage?.completion_tokens ?? 0); }
     else { await res.body?.cancel(); console.error("tmk control", res.status); }
   } catch { console.error("tmk control timeout"); }
-  if (!verdict) { await giveBack(); return json({ error: "BUSY" }, 503); }
+  if (!verdict) { await giveBack(); if (spent) await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 0, p_cost: spent, p_free: kind === "free" }); return json({ error: "BUSY" }, 503); }
 
   const enc = new TextEncoder();
   const upstream = new AbortController();
@@ -56,7 +57,7 @@ Deno.serve(async (req) => {
         if (verdict !== "ok") {
           // Refus et message d'aide : jamais facturés.
           await giveBack(); if (verdict !== "aide") await db.rpc("tmk_refused", { p_user: user.id, p_ip }); send({ t: "text", v: refusal(verdict, setting(`refus_${verdict}`)) }); send({ t: "done", free: true });
-          await db.rpc("tmk_count", { p_asked: 0, p_refused: 1, p_cost: spent }); c.close(); return;
+          await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 1, p_cost: spent, p_free: kind === "free" }); c.close(); return;
         }
         const today = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeZone: "Europe/Paris" }).format(new Date());
         const system = systemPrompt(today, setting("prompt"), setting("regles")), last = ORDER.length - 1;
@@ -81,7 +82,7 @@ Deno.serve(async (req) => {
         }
       } catch { if (!upstream.signal.aborted) s.error = true; }
       if (!chars && !upstream.signal.aborted) { await giveBack(); send({ t: "error", code: "BUSY" }); } else send({ t: "done", cut: s.error });
-      if (verdict === "ok") await db.rpc("tmk_count", { p_asked: chars ? 1 : 0, p_refused: 0, p_cost: spent });
+      if (verdict === "ok") await db.rpc("tmk_spend", { p_user: user.id, p_asked: chars ? 1 : 0, p_refused: 0, p_cost: spent, p_free: kind === "free" });
       try { c.close(); } catch { /* parti */ }
     },
     cancel() { upstream.abort(); },

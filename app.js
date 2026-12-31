@@ -4,9 +4,10 @@ import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html (un test vérifie qu'ils sont égaux).
-const VERSION = '1.07';
+const VERSION = '1.08';
 const VERSIONS = [
-  ['1.07', '31/12/2026 17:55', 'Trois offres au choix, un bouton Support, et des questions gratuites mieux protégées'],
+  ['1.08', '31/12/2026 17:53', 'Trois offres au choix, un bouton Support et des réponses plus libres'],
+  ['1.07', '31/12/2026 17:55', 'Nouveau style : deux couleurs, plus de relief, animations au toucher ; accueil redessiné'],
   ['1.06', '31/12/2026 17:40', 'Nouvel écran de paiement, plus clair et plus rassurant ; TMK devient « by PaceApp »'],
   ['1.05', '31/12/2026 17:30', 'Numéro de version dans le menu, avec les nouveautés et un bouton pour mettre à jour'],
   ['1.04', '31/12/2026 17:17', 'Connexion : les codes reçus par e-mail passent aussi à 8 chiffres'],
@@ -18,11 +19,11 @@ const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
 const ADMIN = 'baziventillateur@gmail.com';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const md = (t) => DOMPurify.sanitize(marked.parse(t, { breaks: true }), { FORBID_TAGS: ['img', 'style', 'form', 'input', 'iframe', 'video', 'audio'], FORBID_ATTR: ['style'] });
+const md = (t) => DOMPurify.sanitize(marked.parse(t, { breaks: true }), { FORBID_TAGS: ['img', 'style', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'video', 'audio'], FORBID_ATTR: ['style', 'id', 'name', 'class'], ALLOW_DATA_ATTR: false });
 DOMPurify.addHook('afterSanitizeAttributes', (n) => { if (n.tagName === 'A') { n.target = '_blank'; n.rel = 'noopener noreferrer'; } });
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('tmk.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('tmk.' + k, JSON.stringify(v)); return true; } catch { return false; } } };
 
-let chats = store.get('chats', []), id = null, shots = [], busy = null, account = { free_used: 0, paid: 0, adult_at: null }, user = null, waiting = null;
+let chats = store.get('chats', []), id = null, shots = [], busy = null, account = { free_used: 0, paid: 0, adult_at: null }, FREE = store.get('gratuites', 3), user = null, waiting = null;
 const chat = () => chats.find((c) => c.id === id);
 const save = () => { chats = chats.slice(0, 60); const plain = chats.map((c) => ({ ...c, turns: c.turns.map(({ images, ...t }) => (images?.length ? { ...t, photos: images.length } : t)) })); while (!store.set('chats', plain) && plain.length > 1) plain.pop(); };
 const toast = (t) => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 3200); };
@@ -36,7 +37,9 @@ async function freeLeft() { if (!user) return; const r = await call('tmk-chat', 
 function paintSide() {
   $('list').innerHTML = chats.map((c) => `<div class="it ${c.id === id ? 'on' : ''}"><button data-open="${c.id}">${esc(c.title)}</button><button class="ic" data-del="${c.id}" aria-label="Supprimer ${esc(c.title)}">✕</button></div>`).join('');
   $('me').textContent = known() ? user.email : 'Se connecter'; $('admin').hidden = !known() || user.email.toLowerCase() !== ADMIN;
-  const n = remaining(); $('left').hidden = !account.paid && free === null; $('left').textContent = account.paid ? `${n} question${n > 1 ? 's' : ''}` : n ? `${n} gratuite${n > 1 ? 's' : ''}` : 'Débloquer';
+  const pill = $('left'), was = pill.textContent;
+  const n = remaining(); pill.hidden = !account.paid && free === null; $('left').textContent = account.paid ? `${n} question${n > 1 ? 's' : ''}` : n ? `${n} gratuite${n > 1 ? 's' : ''}` : 'Débloquer';
+  pill.classList.toggle('hot', !n); if (was && was !== pill.textContent) { pill.classList.remove('hit'); void pill.offsetWidth; pill.classList.add('hit'); }
   $('title').textContent = chat()?.title ?? 'TMK, l’IA débridée';
 }
 const toolsHtml = (t, i, last) => `<button data-copy="${i}">Copier</button><button data-say="${i}">Écouter</button>${last ? '<button data-again>Refaire</button>' : ''}${t.cut ? '<span>Réponse coupée</span>' : ''}`;
@@ -46,7 +49,7 @@ function turnHtml(t, i, last) {
 }
 function paint() {
   paintSide(); const c = chat();
-  $('feed').innerHTML = !c?.turns.length ? `<div class="hello"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale.<br>3 questions gratuites, à la voix ou avec une photo.</p><div class="ideas">${['Dis-moi franchement si mon idée est nulle', 'Explique-moi un sujet que personne n’ose aborder', 'Aide-moi à répondre à un message qui m’énerve'].map((t) => `<button data-idea="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`
+  $('feed').innerHTML = !c?.turns.length ? `<div class="hello"><div class="hero"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale. À la voix ou avec une photo.</p></div><div class="ideas">${[['Mon idée est nulle ? Sois franc', 'Dis-moi franchement si mon idée est nulle'], ['Un sujet que personne n’ose aborder', 'Explique-moi un sujet que personne n’ose aborder'], ['Répondre à un message qui m’énerve', 'Aide-moi à répondre à un message qui m’énerve']].map(([c, t]) => `<button data-idea="${esc(t)}">${c}</button>`).join('')}</div></div>`
     : c.turns.map((t, i) => turnHtml(t, i, i === c.turns.length - 1)).join('');
   $('feed').scrollTop = $('feed').scrollHeight;
 }
@@ -58,6 +61,8 @@ async function session() {
   if (data.session) user = data.session.user;
   else { const r = await sb.auth.signInAnonymously(); if (r.error) throw r.error; user = r.data.user; }
 }
+/** Offre du moment, réglée dans le panneau admin. */
+async function offer() { const { data } = await sb.rpc('tmk_free'); if (Number.isInteger(data) && data !== FREE) { FREE = data; store.set('gratuites', FREE); chat()?.turns.length ? paintSide() : paint(); } }
 async function refresh() { if (!user) return; const { data } = await sb.from('tmk_accounts').select('free_used, paid, adult_at').eq('user_id', user.id).maybeSingle(); account = data ?? { free_used: 0, paid: 0, adult_at: null }; if (!account.paid) await freeLeft(); paintSide(); }
 async function call(fn, body, init = {}) {
   const { data } = await sb.auth.getSession();
@@ -104,7 +109,7 @@ const euros = (id) => `${PACKS[id].cents / 100} €`, each = (id) => `${Math.rou
 const payLabel = () => `Payer ${euros(pack)} · ${PACKS[pack].questions} questions`;
 const packCard = (id) => `<label class="pack"><input type="radio" name="pack" value="${id}" ${id === pack ? 'checked' : ''}><span class="pk">${PACKS[id].tag ? `<em>${PACKS[id].tag}</em>` : ''}<strong>${PACKS[id].questions}</strong><span class="q">questions</span><b>${euros(id)}</b><small>${each(id)}</small></span></label>`;
 function pay() {
-  if (!known()) return login(freeAfter ? `Il te reste ${freeAfter} question${freeAfter > 1 ? 's' : ''} gratuite${freeAfter > 1 ? 's' : ''} : donne ton e-mail pour ${freeAfter > 1 ? 'les' : 'la'} débloquer.` : 'Tes questions gratuites sont utilisées. Connecte-toi pour continuer.');
+  if (!known()) return login(freeAfter ? `Il te reste ${freeAfter} question${freeAfter > 1 ? 's' : ''} gratuite${freeAfter > 1 ? 's' : ''} : donne ton e-mail pour ${freeAfter > 1 ? 'les' : 'la'} débloquer.` : FREE ? 'Tes questions gratuites sont utilisées. Connecte-toi pour continuer.' : 'Connecte-toi pour poser tes questions.');
   const proof = (d, t, u) => `<li><i>${draw(d)}</i><span><b>${t}</b><small>${u}</small></span></li>`;
   open(payShell(`<fieldset class="packs"><legend>Choisis ton nombre de questions</legend>${Object.keys(PACKS).map(packCard).join('')}</fieldset><p class="once">Une seule fois, sans abonnement</p>`,
     `<h2 id="payT" tabindex="-1">Continue avec TMK</h2>
@@ -212,9 +217,9 @@ async function ask() {
   await refresh().catch(() => {});
   if (!on()) return;
   if (!code) { if (!text && ctl.signal.aborted) problem('Réponse arrêtée.', 'Réessayer', ask); return; }
-  if (code === 'LOGIN' || code === 'PAY') { problem(code === 'LOGIN' ? (freeAfter ? 'Connecte-toi pour tes questions gratuites suivantes.' : 'Tes questions gratuites sont utilisées.') : 'Tu n’as plus de question.', code === 'LOGIN' ? 'Me connecter' : 'Choisir mon offre', pay); pay(); }
+  if (code === 'LOGIN' || code === 'PAY') { problem(code === 'LOGIN' ? (freeAfter ? 'Connecte-toi pour tes questions gratuites suivantes.' : FREE ? 'Tes questions gratuites sont utilisées.' : 'Connecte-toi pour continuer.') : 'Tu n’as plus de question.', code === 'LOGIN' ? 'Me connecter' : 'Choisir mon offre', pay); pay(); }
   else if (code === 'ADULT') { waiting = ask; askAdult(); }
-  else if (!text) problem({ SLOW: 'Un peu trop vite.', FULL: 'Les questions gratuites sont épuisées pour aujourd’hui.', BLOCKED: 'Ce compte est suspendu.', STOP: 'Trop de demandes refusées aujourd’hui. Reviens demain.', NOT_READY: 'TMK n’est pas encore ouvert.', NET: 'Pas de connexion.' }[code] ?? 'TMK est surchargé. Ta question n’a pas été comptée.', code === 'BLOCKED' || code === 'STOP' ? '' : code === 'FULL' ? 'Débloquer' : 'Réessayer', code === 'FULL' ? pay : ask);
+  else if (!text) problem({ SLOW: 'Un peu trop vite.', FULL: 'Les questions gratuites sont épuisées pour aujourd’hui.', BLOCKED: 'Ce compte est suspendu.', PAUSED: 'Ton compte est en pause. Réessaie dans quelques jours.', STOP: 'Trop de demandes sans réponse aujourd’hui. Reviens demain. En cas de détresse, appelle le 3114, jour et nuit.', NOT_READY: 'TMK n’est pas encore ouvert.', NET: 'Pas de connexion.' }[code] ?? 'TMK est surchargé. Ta question n’a pas été comptée.', ['BLOCKED', 'PAUSED', 'STOP'].includes(code) ? '' : code === 'FULL' ? 'Débloquer' : 'Réessayer', code === 'FULL' ? pay : ask);
 }
 async function send() {
   const text = $('text').value.trim();
@@ -267,7 +272,7 @@ const Maj = {
   // Le texte en cours d'écriture est gardé pendant le rechargement.
   go() { save(); try { sessionStorage.setItem('tmk.texte', $('text').value); } catch { /* facultatif */ } store.set('majDe', VERSION); location.replace(location.pathname + '?maj=' + Date.now()); },
   open() {
-    open(`<h2>TMK v${VERSION}</h2><p id="majSt" role="status">${this.ready ? `La version ${this.ready} est disponible.` : 'Les dernières nouveautés :'}</p><div class="vlist">${VERSIONS.map(([v, d, t]) => `<div><b>v${v}</b><small>${d}</small><span>${t}</span></div>`).join('')}</div><button class="go" id="majGo">${this.ready ? 'Mettre à jour' : 'Vérifier les mises à jour'}</button><button class="alt" data-close>Fermer</button>`);
+    open(`<h2>TMK v${VERSION}</h2><p id="majSt" role="status">${this.ready ? `La version ${this.ready} est disponible.` : 'Les dernières nouveautés :'}</p><div class="vlist">${VERSIONS.map(([v, d, t]) => `<div><b>v${v}</b><small>${d}</small><span>${t}</span></div>`).join('')}</div><button class="go calm" id="majGo">${this.ready ? 'Mettre à jour' : 'Vérifier les mises à jour'}</button><button class="alt" data-close>Fermer</button>`);
     $('majGo').onclick = async (e) => {
       if (this.ready) return this.go(); const b = e.currentTarget; b.disabled = true; b.textContent = 'Vérification…';
       try { const v = await this.online(); if (this.newer(v, VERSION)) { $('majSt').textContent = `Mise à jour vers la version ${v}…`; this.ready = v; return setTimeout(() => this.go(), 500); } $('majSt').textContent = `Tu es à jour ✅ (version ${VERSION})`; } catch { $('majSt').textContent = 'Vérification impossible. Es-tu connecté à internet ?'; }
@@ -328,7 +333,7 @@ const Support = {
   },
 };
 $('support').onclick = () => Support.open();
-paint(); state(); Maj.init();
+paint(); state(); Maj.init(); offer().catch(() => {});
 session().then(refresh).then(async () => {
   const q = new URLSearchParams(location.search);
   if (q.has('annule')) { history.replaceState(null, '', '/'); const o = store.get('achat', null); if (o?.id && chats.some((c) => c.id === o.id)) go(o.id); store.set('achat', null); toast('Paiement annulé. Rien n’a été débité.'); }

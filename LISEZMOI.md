@@ -11,6 +11,8 @@ Panneau : `/admin/` (compte administrateur seulement, vérifié en base par `tmk
 
 À chaque mise en ligne : augmenter `VERSION` et ajouter une ligne à `VERSIONS` (app.js), mettre le même numéro dans les `?v=` de index.html et admin/index.html, et donner le numéro à Samy. Les pages ouvertes lisent ce `?v=` pour proposer « Mettre à jour ».
 
-Anti-abus (0006) : 1re question sans compte, 2 suivantes avec e-mail ; mêmes compteurs par connexion, par navigateur et par boîte aux lettres (`tmk_free_left`) ; adresses jetables dans `tmk_throwaway`. Webhook Stripe à abonner à : checkout.session.completed, checkout.session.async_payment_succeeded, charge.refunded, charge.dispute.created.
+Anti-abus (0008) : 1re question sans compte, les suivantes avec e-mail ; mêmes compteurs par connexion, par navigateur et par boîte aux lettres (`tmk_free_left`) ; adresses jetables dans `tmk_throwaway`. Webhook Stripe à abonner à : checkout.session.completed, checkout.session.async_payment_succeeded, charge.refunded, charge.dispute.created.
 
 Support : Tidio (même compte que PaceApp), chargé au clic seulement, visiteurs étiquetés « tmk ».
+
+Charte : deux couleurs (vert profond, menthe) et `--hot` pour l'action principale seulement ; la liste des endroits permis est en tête du bloc « Charte » de style.css.

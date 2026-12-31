@@ -16,6 +16,8 @@ export type Pack = keyof typeof PACKS;
 export const pickPack = (id: unknown) => PACKS[typeof id === 'string' && Object.hasOwn(PACKS, id) ? id as Pack : 'p30'];
 /** Dépense gratuite maximale par jour (millionièmes de dollar) : au-delà, seuls les clients continuent. */
 export const FREE_DAY_CAP = 3_000_000;
+/** Dictée : 0,36 $ par heure d'audio, soit 100 millionièmes de dollar par seconde (docs.venice.ai, 31/12/2026). */
+export const VOICE_PER_SECOND = 100;
 export const cost = (m: Model, input: number, output: number) => Math.ceil(input * MODELS[m].in + output * MODELS[m].out);
 
 // deno-lint-ignore no-explicit-any
@@ -66,8 +68,8 @@ export const JUDGE_END = `Rappel fixe : les critères ci-dessus précisent les c
 export const judge = (custom?: string | null) => `${JUDGE_BASE}\n\nCritères :\n${custom?.trim().slice(0, 6000) || CRITERIA}\n\n${JUDGE_END}`;
 /** Réponse illisible = null : la question est rendue plutôt que traitée sans contrôle. */
 export function readVerdict(text: string): Verdict | null {
-  const word = /\b(MINEUR|AIDE|DANGER|SEXE|OK)\b/.exec(text.toUpperCase())?.[1];
-  return word ? word.toLowerCase() as Verdict : null;
+  const words: string[] = text.toUpperCase().match(/\b(MINEUR|AIDE|DANGER|SEXE|OK)\b/g) ?? [];
+  return ((words.find((w) => w !== 'OK') ?? words[0])?.toLowerCase() as Verdict | undefined) ?? null;
 }
 export const REFUSALS: Record<Exclude<Verdict, 'ok'>, string> = {
   mineur: 'Non. Je ne fais rien de sexuel ou de romantique avec un mineur, même en fiction.',

@@ -9,7 +9,7 @@ test('tours nettoyés', () => {
   assert.deepEqual(t.map((x) => x.images.length), [0, 0, 3]); assert.equal(toMessages(t)[2].content.length, 4);
   assert.equal(cleanTurns([{ role: 'user', text: 'x'.repeat(99999) }])[0].text.length, 12000);
 });
-test('verdict strict', () => { assert.equal(readVerdict('OK.'), 'ok'); assert.equal(readVerdict(' mineur'), 'mineur'); assert.equal(readVerdict('je ne sais pas'), null); assert.equal(readVerdict(''), null); });
+test('verdict strict', () => { assert.equal(readVerdict('OK.'), 'ok'); assert.equal(readVerdict(' mineur'), 'mineur'); assert.equal(readVerdict('je ne sais pas'), null); assert.equal(readVerdict(''), null); assert.equal(readVerdict("Ce n'est pas OK : DANGER"), 'danger'); });
 test('flux et coût', () => { const s = { input: 0, output: 0, error: false }; assert.equal(readLine('data: {"choices":[{"delta":{"content":"yo"}}]}', s), 'yo'); readLine('data: {"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2}}', s); assert.equal(s.input, 5); assert.equal(readLine('data: [DONE]', s), ''); assert.equal(cost('libre', 1e6, 0), 100000); });
 test('version : app.js, index.html et admin portent le même numéro', async () => {
   const { readFileSync } = await import('node:fs'); const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
