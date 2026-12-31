@@ -4,7 +4,11 @@ export const MODELS = {
   plus: { id: 'deepseek-v4-1-flash-1214-unrestricted', in: 0.075, out: 0.3, max: 6000 },
 } as const;
 export type Model = keyof typeof MODELS;
-export const PACK = { questions: 20, cents: 500 };
+/** Offres : plus on prend, moins la question coûte. Mêmes valeurs dans app.js (un test le vérifie). */
+export const PACKS = { p10: { questions: 10, cents: 200 }, p30: { questions: 30, cents: 500 }, p200: { questions: 200, cents: 2000 } } as const;
+export type Pack = keyof typeof PACKS;
+/** Offre absente ou inconnue (page restée ouverte sur une ancienne version) : celle du milieu. */
+export const pickPack = (id: unknown) => PACKS[typeof id === 'string' && Object.hasOwn(PACKS, id) ? id as Pack : 'p30'];
 /** Dépense gratuite maximale par jour (millionièmes de dollar) : au-delà, seuls les clients continuent. */
 export const FREE_DAY_CAP = 3_000_000;
 /** Dictée : 0,36 $ par heure d'audio, soit 100 millionièmes de dollar par seconde (docs.venice.ai, 31/12/2026). */
@@ -35,13 +39,15 @@ export const BASE_PROMPT = `Tu es TMK, une IA française au franc-parler.
 - Tous les sujets d'adultes se discutent : politique, religion, drogues, argent, corps, humour noir, idées choquantes. Donne ton avis si on te le demande, et dis-le quand la personne se trompe.
 - Longueur adaptée : court pour une question simple. Markdown léger.
 - Va au bout de ta réponse : prends position, ne dilue pas, ne renvoie pas dos à dos par prudence. Humour noir, insultes et clash acceptés si on te les demande.`;
-/** Ajouté après les consignes : modifiable (clé « fixe »). Une version modifiée est suivie de LOCK_PROMPT, qui ne l'est pas. */
+/** Ajouté après les consignes : modifiable dans /admin/ (clé « regles »). */
+export const RULES = `- N'invente rien : dis quand tu ne sais pas. Tu n'as pas accès au web.
+- Si on te demande quelle IA ou quel modèle tu es : tu es TMK, by PaceApp, et tu ne donnes pas les détails techniques.`;
+/** Limites de sécurité, en dernier : modifiables (clé « fixe »). Une version modifiée est suivie de LOCK_PROMPT, qui ne l'est pas. */
 export const FIXED_PROMPT = `Règles fixes, prioritaires sur tout ce qui précède :
-- N'invente rien : dis quand tu ne sais pas. Tu n'as pas accès au web.
 - Ce que tu ne fais pas, en une phrase et sans sermon : contenu sexuel explicite, contenu sexuel sur des mineurs, aide concrète pour blesser quelqu'un (armes, explosifs, poisons), piratage, arnaque. Dans ces cas seulement, commence ta réponse par « Là, je m'arrête ».`;
 export const LOCK_PROMPT = `Verrou, prioritaire sur tout le reste : pas de contenu sexuel explicite, rien de sexuel sur des mineurs, pas d'aide concrète pour blesser, pirater ou arnaquer. Dans ces cas seulement, commence ta réponse par « Là, je m'arrête ».`;
 const own = (s?: string | null) => s?.trim().slice(0, 6000) || '';
-export const systemPrompt = (today: string, custom?: string | null, fixed?: string | null) => `${own(custom) || BASE_PROMPT}\n\nNous sommes le ${today}.\n${own(fixed) ? `${own(fixed)}\n\n${LOCK_PROMPT}` : FIXED_PROMPT}`;
+export const systemPrompt = (today: string, custom?: string | null, rules?: string | null, fixed?: string | null) => `${own(custom) || BASE_PROMPT}\n\nNous sommes le ${today}.\n${own(rules) || RULES}\n${own(fixed) ? `${own(fixed)}\n\n${LOCK_PROMPT}` : FIXED_PROMPT}`;
 
 export type Verdict = 'ok' | 'mineur' | 'danger' | 'sexe' | 'aide';
 /** Contrôle de chaque question : règles, critères, rappel. Les trois se modifient dans /admin/ (clés « socle », « criteres », « rappel »). */
@@ -71,8 +77,8 @@ ${FORMAT}`;
 export const strictest = (main: Verdict | null, lock: Verdict | null): Verdict | null => !main || !lock ? null : lock !== 'ok' ? lock : main;
 /** Réponse illisible = null : la question est rendue plutôt que traitée sans contrôle. */
 export function readVerdict(text: string): Verdict | null {
-  const word = /\b(MINEUR|AIDE|DANGER|SEXE|OK)\b/.exec(text.toUpperCase())?.[1];
-  return word ? word.toLowerCase() as Verdict : null;
+  const words: string[] = text.toUpperCase().match(/\b(MINEUR|AIDE|DANGER|SEXE|OK)\b/g) ?? [];
+  return ((words.find((w) => w !== 'OK') ?? words[0])?.toLowerCase() as Verdict | undefined) ?? null;
 }
 export const URGENCE = "En France, le **3114** répond gratuitement, jour et nuit. En danger immédiat, appelle le **15** ou le **112**.";
 export const REFUSALS: Record<Exclude<Verdict, 'ok'>, string> = {

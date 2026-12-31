@@ -16,7 +16,7 @@ function summary() {
   return `<section><h2>En bref</h2><div class="kpi">${kpi(data.visiteurs, 'visiteurs')}${kpi(data.inscrits, 'inscrits')}${kpi(data.acheteurs, 'ont payé')}${kpi(euro(data.ventes_cents), 'encaissés')}${kpi(t.asked, "questions aujourd'hui")}${kpi(usd(sum('cost_micros')), 'coût IA, 30 jours')}</div>
     <div class="bars" role="img" aria-label="${sum('asked')} questions en 30 jours, ${t.asked} aujourd'hui">${days.map((j, i) => `<i class="${i === 29 ? 'last' : ''}" style="height:${Math.round(j.asked / top * 100)}%" title="${day(j.d)} : ${j.asked}"></i>`).join('')}</div><div class="axis"><span>${day(days[0].d)}</span><span>30 jours : ${sum('asked')} questions, ${sum('refused')} refus</span><span>aujourd'hui</span></div>
     <p class="note" style="margin:8px 0 0">Coût calculé sur l'usage réel (mots lus et écrits, dictée) au tarif public de l'API, contrôle et relais compris. Visiteurs sans compte : ${data.sans_compte.posees} questions, ${usd(data.sans_compte.cout)}.</p></section>
-    <section><h2>Questions gratuites</h2><p class="note">Offertes à chaque nouvelle personne. 0 = aucune. Actif tout de suite, l'accueil s'adapte.</p><div class="free"><button class="btn" data-step="-1" aria-label="Moins">−</button><output id="freeN">${freeDraft ?? data.gratuites}</output><button class="btn" data-step="1" aria-label="Plus">+</button><button class="btn main" id="saveFree" ${(freeDraft ?? data.gratuites) === data.gratuites ? 'disabled' : ''}>Enregistrer</button></div></section>`;
+    <section><h2>Questions gratuites</h2><p class="note">Offertes à chaque nouvelle personne : la première sans compte, les suivantes avec un e-mail. 0 = aucune. Actif tout de suite, l'accueil s'adapte.</p><div class="free"><button class="btn" data-step="-1" aria-label="Moins">−</button><output id="freeN">${freeDraft ?? data.gratuites}</output><button class="btn" data-step="1" aria-label="Plus">+</button><button class="btn main" id="saveFree" ${(freeDraft ?? data.gratuites) === data.gratuites ? 'disabled' : ''}>Enregistrer</button></div></section>`;
 }
 const left = (c) => c.restantes + (c.restantes ? 0 : Math.max(0, data.gratuites - c.free_used));
 function userRows() {
@@ -33,6 +33,7 @@ function buys() {
 }
 const BOX = {
   prompt: ["Consignes de l'IA", 'Le caractère de TMK : ton, longueur, sujets, humour.'],
+  regles: ['Ajouté à la fin des consignes', 'Rappel lu juste après tes consignes, à chaque réponse.'],
   criteres: ['Critères du contrôle', 'Lus avant chaque réponse. Ajoute ici ce qui doit passer, ou ce qui doit être bloqué en plus.'],
 };
 const MSG = {
@@ -42,11 +43,12 @@ const MSG = {
 const origin = (k) => k === 'prompt' ? texts.origine : k.startsWith('refus_') ? texts.refus[k.slice(6)] ?? '' : texts[k] ?? '', current = (k) => saved[k]?.texte ?? origin(k);
 /** Textes rattachés à une rubrique : [clé, titre, explication]. */
 const PARTS = {
-  prompt: [['fixe', 'Fin des consignes', 'Ajoutée après le texte ci-dessus.']],
+  prompt: [],
+  regles: [['fixe', 'Limites de sécurité', 'Lues en dernier, à chaque réponse.']],
   criteres: [['socle', 'Lu avant tes critères', 'Garde les cinq mots MINEUR, AIDE, DANGER, SEXE et OK : TMK lit ces mots-là.'], ['rappel', 'Lu après tes critères', '']],
 };
 const FIELDS = { ...BOX, ...MSG, ...Object.fromEntries(Object.values(PARTS).flat().map((p) => [p[0], p])) };
-const lock = (k) => `<details class="lock"><summary>🔒 Le verrou</summary><p class="note" style="margin-top:6px">${k === 'prompt' ? 'Ajouté après ta version si tu modifies « Fin des consignes ».' : 'Second contrôle, séparé, lancé si tu modifies « Lu avant » ou « Lu après ». S’il bloque, la question est bloquée.'} Seul texte non modifiable ici.</p><pre>${esc(k === 'prompt' ? texts.verrou_reponse : texts.verrou)}</pre></details>`;
+const lock = (k) => `<details class="lock"><summary>🔒 Le verrou</summary><p class="note" style="margin-top:6px">${k === 'regles' ? 'Ajouté après ta version si tu modifies « Limites de sécurité ».' : 'Second contrôle, séparé, lancé si tu modifies « Lu avant » ou « Lu après ». S’il bloque, la question est bloquée.'} Seul texte non modifiable ici.</p><pre>${esc(k === 'regles' ? texts.verrou_reponse : texts.verrou)}</pre></details>`;
 function textBoxes() {
   if (!texts) return `<section><h2>Consignes de l'IA</h2><p class="empty">Consignes indisponibles. Touche « Actualiser ».</p></section>`;
   const field = (k, title, max) => `<textarea class="long" maxlength="${max}" aria-label="${title}">${esc(draft[k] ?? current(k))}</textarea>
@@ -54,7 +56,7 @@ function textBoxes() {
   const fold = (k, title, note, max) => `<details class="user" data-key="${k}" ${openMsg === k ? 'open' : ''}><summary><span>${title}</span><b></b><small>${saved[k] ? `Modifié le ${day(saved[k].le)}` : 'Texte d’origine'}</small></summary>${note ? `<p class="note">${note}</p>` : ''}${field(k, title, max)}</details>`;
   return Object.entries(BOX).map(([k, [title, note]]) => `<section data-key="${k}"><h2>${title}</h2><p class="note">${note} Actif dès la question suivante.${saved[k] ? ` Modifié le ${day(saved[k].le)}.` : ''}</p>
     ${field(k, title, 6000)}
-    ${PARTS[k].map(([key, t, n]) => fold(key, t, n, 6000)).join('')}${lock(k)}</section>`).join('') + `<section><h2>Messages de refus</h2><p class="note">Ce que TMK écrit quand il bloque. Mets tes propres mots.</p>${Object.entries(MSG).map(([k, [title, note]]) => fold(k, title, note, 1500)).join('')}</section>`;
+    ${PARTS[k].map(([key, t, n]) => fold(key, t, n, 6000)).join('')}${k === 'prompt' ? '' : lock(k)}</section>`).join('') + `<section><h2>Messages de refus</h2><p class="note">Ce que TMK écrit quand il bloque. Mets tes propres mots.</p>${Object.entries(MSG).map(([k, [title, note]]) => fold(k, title, note, 1500)).join('')}</section>`;
 }
 function paint() {
   $('page').innerHTML = summary() + `<section><h2>Inscrits</h2><div class="tool"><input id="q" type="search" placeholder="Chercher un e-mail" aria-label="Chercher un e-mail" value="${esc(query)}"><select id="sort" aria-label="Trier">${[['last_at', 'Récents'], ['cout', 'Coût IA'], ['asked', 'Questions'], ['cents', 'Payé']].map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="users">${userRows()}</div></section>` + buys() + textBoxes(); sync();

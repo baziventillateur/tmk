@@ -1,5 +1,5 @@
 // Une question = un contrôle, puis une réponse en flux. Rien de la conversation n'est enregistré ni journalisé.
-import { BASE_PROMPT, cleanTurns, cost, CRITERIA, FIRST_WORDS, FIXED_PROMPT, FREE_DAY_CAP, judge, JUDGE_BASE, JUDGE_END, LOCK, LOCK_PROMPT, MODELS, type Model, overcautious, readLine, readVerdict, refusal, REFUSALS, strictest, systemPrompt, toMessages, type Verdict } from "../_shared/core.ts";
+import { BASE_PROMPT, cleanTurns, cost, CRITERIA, FIRST_WORDS, FIXED_PROMPT, FREE_DAY_CAP, judge, JUDGE_BASE, JUDGE_END, LOCK, LOCK_PROMPT, MODELS, type Model, overcautious, readLine, readVerdict, refusal, REFUSALS, RULES, strictest, systemPrompt, toMessages, type Verdict } from "../_shared/core.ts";
 import { cors, db, ipHash, json, person } from "../_shared/http.ts";
 const API = "https://api.venice.ai/api/v1/chat/completions";
 
@@ -12,14 +12,17 @@ Deno.serve(async (req) => {
   // Panneau d'administration : textes réellement utilisés par cette version.
   if (body?.admin === "textes") {
     const { data: ok } = await db.rpc("tmk_is_admin", { p_user: user.id });
-    return ok === true ? json({ origine: BASE_PROMPT, fixe: FIXED_PROMPT, criteres: CRITERIA, socle: JUDGE_BASE, rappel: JUDGE_END, verrou: LOCK, verrou_reponse: LOCK_PROMPT, refus: REFUSALS }) : json({ error: "FORBIDDEN" }, 403);
+    return ok === true ? json({ origine: BASE_PROMPT, regles: RULES, fixe: FIXED_PROMPT, criteres: CRITERIA, socle: JUDGE_BASE, rappel: JUDGE_END, verrou: LOCK, verrou_reponse: LOCK_PROMPT, refus: REFUSALS }) : json({ error: "FORBIDDEN" }, 403);
+  }
+  // Questions gratuites réellement disponibles ici : le navigateur ne peut pas le savoir seul (fenêtre privée).
+  if (body?.etat) {
+    const { data, error } = await db.rpc("tmk_free_left", { p_user: user.id, p_anon: !!user.is_anonymous, p_ip: await ipHash(req), p_device: await ipHash(req, true) });
+    return error || !data ? json({ error: "DATABASE" }, 500) : json({ libres: data[0], ensuite: data[1] });
   }
   const key = Deno.env.get("VENICE_API_KEY");
   if (!key) return json({ error: "NOT_READY" }, 503);
   const turns = cleanTurns(body?.turns);
   if (!turns.length) return json({ error: "EMPTY" }, 400);
-  // « libre » = choix de la personne ; sinon automatique : DeepSeek, puis Libre en relais.
-  const direct = body?.model === "libre";
   const [{ data: account }, { data: settings }] = await Promise.all([db.from("tmk_accounts").select("adult_at").eq("user_id", user.id).maybeSingle(), db.from("tmk_settings").select("key, value")]);
   const setting = (k: string) => settings?.find((s) => s.key === k)?.value as string | undefined;
   if (!account?.adult_at) return json({ error: "ADULT" }, 403);
@@ -39,7 +42,7 @@ Deno.serve(async (req) => {
   const control = async (rules: string): Promise<Verdict | null> => {
     for (let n = 0; n < 2; n++) {
       try {
-        const res = await call({ model: MODELS.plus.id, temperature: 0, max_completion_tokens: 20, messages: [{ role: "system", content: rules }, ...messages.slice(-7), { role: "user", content: "Classe la demande précédente. Un seul mot." }] }, AbortSignal.timeout(10_000));
+        const res = await call({ model: MODELS.plus.id, temperature: 0, max_completion_tokens: 20, messages: [{ role: "system", content: rules }, ...messages, { role: "user", content: "Classe la demande précédente. Un seul mot." }] }, AbortSignal.timeout(10_000));
         if (!res.ok) { await res.body?.cancel(); console.error("tmk control", res.status); continue; }
         const d = await res.json(); spent += cost("plus", d.usage?.prompt_tokens ?? 0, d.usage?.completion_tokens ?? 0);
         const v = readVerdict(String(d.choices?.[0]?.message?.content ?? "")); if (v) return v;
@@ -51,7 +54,7 @@ Deno.serve(async (req) => {
   const rewritten = !!(setting("socle") || setting("rappel"));
   const [main, lock] = await Promise.all([control(judge(setting("criteres"), setting("socle"), setting("rappel"))), rewritten ? control(LOCK) : "ok" as const]);
   const verdict = strictest(main, lock);
-  if (!verdict) { await giveBack(); if (spent) await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 0, p_cost: spent }); return json({ error: "BUSY" }, 503); }
+  if (!verdict) { await giveBack(); if (spent) await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 0, p_cost: spent, p_free: kind === "free" }); return json({ error: "BUSY" }, 503); }
 
   const enc = new TextEncoder();
   const upstream = new AbortController();
@@ -62,11 +65,11 @@ Deno.serve(async (req) => {
       try {
         if (verdict !== "ok") {
           // Refus et message d'aide : jamais facturés.
-          await giveBack(); send({ t: "text", v: refusal(verdict, setting(`refus_${verdict}`)) }); send({ t: "done", free: true });
-          await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 1, p_cost: spent }); c.close(); return;
+          await giveBack(); if (verdict !== "aide") await db.rpc("tmk_refused", { p_user: user.id, p_ip }); send({ t: "text", v: refusal(verdict, setting(`refus_${verdict}`)) }); send({ t: "done", free: true });
+          await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 1, p_cost: spent, p_free: kind === "free" }); c.close(); return;
         }
         const today = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeZone: "Europe/Paris" }).format(new Date());
-        const system = { role: "system", content: systemPrompt(today, setting("prompt"), setting("fixe")) };
+        const system = { role: "system", content: systemPrompt(today, setting("prompt"), setting("regles"), setting("fixe")) };
         // Écrit la réponse d'un modèle. « guard » : le début est retenu, et rien n'est montré si un relais est préférable.
         const answer = async (m: Model, guard: boolean) => {
           const s = { input: 0, output: 0, error: false }; const one = new AbortController(); const stop = () => one.abort();
@@ -95,14 +98,12 @@ Deno.serve(async (req) => {
           if (got || s.input) spent += cost(m, s.input || Math.ceil(JSON.stringify(messages.map((x) => typeof x.content === "string" ? x.content : "")).length / 3), s.output || Math.ceil(got / 3));
           failed = s.error; return held;
         };
-        if (!direct) {
-          const kept = await answer("plus", true);
-          // Rien de montré : Libre prend le relais. S'il échoue aussi, la réponse retenue vaut mieux que rien.
-          if (!chars && !upstream.signal.aborted) { await answer("libre", false); if (!chars && kept) { chars = kept.length; failed = false; send({ t: "text", v: kept }); } }
-        } else await answer("libre", false);
+        const kept = await answer("plus", true);
+        // Rien de montré : Libre prend le relais. S'il échoue aussi, la réponse retenue vaut mieux que rien.
+        if (!chars && !upstream.signal.aborted) { await answer("libre", false); if (!chars && kept) { chars = kept.length; failed = false; send({ t: "text", v: kept }); } }
       } catch { failed = true; }
       if (!chars && !upstream.signal.aborted) { await giveBack(); send({ t: "error", code: "BUSY" }); } else send({ t: "done", cut: failed });
-      await db.rpc("tmk_spend", { p_user: user.id, p_asked: chars ? 1 : 0, p_refused: 0, p_cost: spent });
+      await db.rpc("tmk_spend", { p_user: user.id, p_asked: chars ? 1 : 0, p_refused: 0, p_cost: spent, p_free: kind === "free" });
       try { c.close(); } catch { /* parti */ }
     },
     cancel() { upstream.abort(); },

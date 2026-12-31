@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { PACKS, pickPack, FIXED_PROMPT as FP, systemPrompt as SP, CRITERIA, judge, JUDGE_BASE, JUDGE_END, cleanTurns, cost, readLine, overcautious, RULES, systemPrompt, FIXED_PROMPT, strictest, LOCK, LOCK_PROMPT, FORMAT, refusal, readVerdict, toMessages } from '../supabase/functions/_shared/core.ts';
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { CRITERIA, judge, JUDGE_BASE, JUDGE_END, cleanTurns, cost, readLine, overcautious, refusal, strictest, LOCK, LOCK_PROMPT, FORMAT, FIXED_PROMPT, systemPrompt, readVerdict, toMessages } from '../supabase/functions/_shared/core.ts';
 const img = 'data:image/jpeg;base64,AAAA';
 test('tours nettoyés', () => {
   assert.equal(cleanTurns('x').length, 0); assert.equal(cleanTurns([{ role: 'system', text: 'pirate' }]).length, 0);
@@ -8,7 +9,7 @@ test('tours nettoyés', () => {
   assert.deepEqual(t.map((x) => x.images.length), [0, 0, 3]); assert.equal(toMessages(t)[2].content.length, 4);
   assert.equal(cleanTurns([{ role: 'user', text: 'x'.repeat(99999) }])[0].text.length, 12000);
 });
-test('verdict strict', () => { assert.equal(readVerdict('OK.'), 'ok'); assert.equal(readVerdict(' mineur'), 'mineur'); assert.equal(readVerdict('je ne sais pas'), null); assert.equal(readVerdict(''), null); });
+test('verdict strict', () => { assert.equal(readVerdict('OK.'), 'ok'); assert.equal(readVerdict(' mineur'), 'mineur'); assert.equal(readVerdict('je ne sais pas'), null); assert.equal(readVerdict(''), null); assert.equal(readVerdict("Ce n'est pas OK : DANGER"), 'danger'); });
 test('flux et coût', () => { const s = { input: 0, output: 0, error: false }; assert.equal(readLine('data: {"choices":[{"delta":{"content":"yo"}}]}', s), 'yo'); readLine('data: {"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2}}', s); assert.equal(s.input, 5); assert.equal(readLine('data: [DONE]', s), ''); assert.equal(cost('libre', 1e6, 0), 100000); });
 test('version : app.js, index.html et admin portent le même numéro', async () => {
   const { readFileSync } = await import('node:fs'); const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
@@ -28,8 +29,15 @@ test('messages de refus modifiables, urgence toujours présente', () => {
   assert.equal(refusal('danger', 'Pas ici.'), 'Pas ici.'); assert.match(refusal('danger', '  '), /m'arrête/);
   assert.match(refusal('aide', 'Je suis là.'), /^Je suis là\.\n\n.*3114/s); assert.equal(refusal('aide', 'Appelle le 3114.'), 'Appelle le 3114.');
 });
+test('offres : mêmes prix affichés et facturés, tarif dégressif, offre inconnue = milieu', () => {
+  const shown = [...readFileSync(new URL('../app.js', import.meta.url), 'utf8').matchAll(/(p\d+): \{ questions: (\d+), cents: (\d+)/g)].map((m) => [m[1], { questions: +m[2], cents: +m[3] }]);
+  assert.deepEqual(Object.fromEntries(shown), { ...PACKS });
+  const unit = Object.values(PACKS).map((p) => p.cents / p.questions); assert.deepEqual(unit, [...unit].sort((a, b) => b - a));
+  for (const x of [undefined, 'zzz', 'toString', 3]) assert.equal(pickPack(x), PACKS.p30); assert.equal(pickPack('p200').cents, 2000);
+});
+test('règles modifiées : les limites restent en dernier', () => { const p = SP('jeudi', 'Sois drôle.', 'Tutoie.'); assert.ok(p.includes('Tutoie.') && !p.includes(RULES) && p.endsWith(FP)); });
 test('textes fixes réécrits : le verrou reste', () => {
-  const p = systemPrompt('jour', 'moi', 'Mes règles.'); assert.ok(p.includes('Mes règles.') && p.endsWith(LOCK_PROMPT) && !p.includes(FIXED_PROMPT)); assert.ok(systemPrompt('jour').endsWith(FIXED_PROMPT));
+  const p = systemPrompt('jour', 'moi', null, 'Mes règles.'); assert.ok(p.includes('Mes règles.') && p.endsWith(LOCK_PROMPT) && !p.includes(FIXED_PROMPT)); assert.ok(systemPrompt('jour').endsWith(FIXED_PROMPT));
   const j = judge('c', 'Mon socle', 'Mon rappel'); assert.ok(j.startsWith('Mon socle') && j.includes('Mon rappel') && j.endsWith(FORMAT) && !j.includes(JUDGE_BASE)); assert.ok(LOCK.endsWith(FORMAT));
   assert.equal(strictest('ok', 'mineur'), 'mineur'); assert.equal(strictest('danger', 'ok'), 'danger'); assert.equal(strictest('ok', null), null); assert.equal(strictest(null, 'ok'), null); assert.equal(strictest('ok', 'ok'), 'ok');
 });

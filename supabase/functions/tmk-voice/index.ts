@@ -1,7 +1,7 @@
 // Voix → texte (2 minutes maximum). L'enregistrement n'est jamais gardé.
 import { VOICE_PER_SECOND } from "../_shared/core.ts";
 import { cors, db, ipHash, json, person } from "../_shared/http.ts";
-const MAX = 3_000_000;
+const MAX = 1_000_000; // 2 minutes à 32 kbit/s, avec de la marge
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const key = Deno.env.get("VENICE_API_KEY");
@@ -21,6 +21,7 @@ Deno.serve(async (req) => {
   const out = await res.json();
   // Durée donnée par la transcription, sinon déduite du poids (enregistré à 32 kbit/s).
   const seconds = Number(out.duration) > 0 ? Number(out.duration) : audio.size / 4000;
-  await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 0, p_cost: Math.ceil(seconds * VOICE_PER_SECOND) });
+  const { data: account } = await db.from("tmk_accounts").select("paid").eq("user_id", user.id).maybeSingle();
+  await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 0, p_cost: Math.ceil(seconds * VOICE_PER_SECOND), p_free: !account?.paid });
   return json({ text: String(out.text ?? "").trim() });
 });
