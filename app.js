@@ -3,6 +3,15 @@ import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
+// Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html (un test vérifie qu'ils sont égaux).
+const VERSION = '1.05';
+const VERSIONS = [
+  ['1.05', '31/12/2026 17:30', 'Numéro de version dans le menu, avec les nouveautés et un bouton pour mettre à jour'],
+  ['1.04', '31/12/2026 17:17', 'Connexion : les codes reçus par e-mail passent aussi à 8 chiffres'],
+  ['1.03', '31/12/2026 17:12', 'Un menu explique les deux IA au choix, et TMK répond plus librement'],
+  ['1.02', '31/12/2026 17:11', 'Les réponses arrivent mot par mot, avec une animation pendant l’attente'],
+  ['1.01', '31/12/2026 16:59', 'TMK est en ligne : questions écrites, à la voix ou avec une photo'],
+];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
 const ADMIN = 'baziventillateur@gmail.com';
@@ -205,6 +214,31 @@ async function voice() {
   }; rec.start();
 }
 
+// ── Mises à jour (même principe que Malino) : vérification discrète, bandeau, bouton « Vérifier » ──
+const Maj = {
+  ready: null, last: 0,
+  newer: (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); return (x[0] - y[0] || x[1] - y[1]) > 0; },
+  async online() { const r = await fetch('./?v=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error(); const m = (await r.text()).match(/app\.js\?v=(\d+\.\d+)/); if (!m) throw new Error(); return m[1]; },
+  async check() { if (this.ready || document.hidden || Date.now() - this.last < 60_000) return; this.last = Date.now(); try { const v = await this.online(); if (this.newer(v, VERSION)) { this.ready = v; $('maj').hidden = false; } } catch { /* hors ligne : au prochain retour */ } },
+  // Le texte en cours d'écriture est gardé pendant le rechargement.
+  go() { save(); try { sessionStorage.setItem('tmk.texte', $('text').value); } catch { /* facultatif */ } store.set('majDe', VERSION); location.replace(location.pathname + '?maj=' + Date.now()); },
+  open() {
+    open(`<h2>TMK v${VERSION}</h2><p id="majSt" role="status">${this.ready ? `La version ${this.ready} est disponible.` : 'Les dernières nouveautés :'}</p><div class="vlist">${VERSIONS.map(([v, d, t]) => `<div><b>v${v}</b><small>${d}</small><span>${t}</span></div>`).join('')}</div><button class="go" id="majGo">${this.ready ? 'Mettre à jour' : 'Vérifier les mises à jour'}</button><button class="alt" data-close>Fermer</button>`);
+    $('majGo').onclick = async (e) => {
+      if (this.ready) return this.go(); const b = e.currentTarget; b.disabled = true; b.textContent = 'Vérification…';
+      try { const v = await this.online(); if (this.newer(v, VERSION)) { $('majSt').textContent = `Mise à jour vers la version ${v}…`; this.ready = v; return setTimeout(() => this.go(), 500); } $('majSt').textContent = `Tu es à jour ✅ (version ${VERSION})`; } catch { $('majSt').textContent = 'Vérification impossible. Es-tu connecté à internet ?'; }
+      if (b.isConnected) { b.disabled = false; b.textContent = 'Vérifier les mises à jour'; }
+    };
+  },
+  init() {
+    const q = new URLSearchParams(location.search); if (q.has('maj')) { q.delete('maj'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '')); }
+    try { const t = sessionStorage.getItem('tmk.texte'); if (t) { $('text').value = t; sessionStorage.removeItem('tmk.texte'); grow(); } } catch { /* facultatif */ }
+    const from = store.get('majDe', null); if (from) { store.set('majDe', null); if (from !== VERSION) setTimeout(() => toast(`TMK est à jour : v${VERSION} ✅`), 800); }
+    $('ver').textContent = `TMK v${VERSION}`; $('ver').onclick = () => { side(false); this.open(); }; $('majNow').onclick = () => this.go();
+    document.addEventListener('visibilitychange', () => this.check()); addEventListener('focus', () => this.check()); setInterval(() => this.check(), 5 * 60_000); setTimeout(() => this.check(), 4000);
+  },
+};
+
 // ── Gestes ──
 const side = (on) => document.body.classList.toggle('open', on);
 $('burger').onclick = () => side(true); $('closeSide').onclick = $('scrim').onclick = () => side(false);
@@ -231,7 +265,7 @@ $('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComp
   document.addEventListener('keydown', (e) => { if (['PageUp', 'Home'].includes(e.key) && e.target !== $('text')) away(); });
   f.addEventListener('scroll', () => { if (!touching && !follow && f.scrollHeight - f.clientHeight - f.scrollTop < 8) { follow = true; down(); } }, { passive: true });
   $('down').onclick = () => { follow = true; f.scrollTop = 1e9; down(); }; }
-paint(); state();
+paint(); state(); Maj.init();
 session().then(refresh).then(async () => {
   if (new URLSearchParams(location.search).has('paye')) {
     history.replaceState(null, '', '/'); toast('Paiement reçu, j’ajoute tes questions…');

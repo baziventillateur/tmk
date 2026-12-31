@@ -10,3 +10,8 @@ test('tours nettoyés', () => {
 });
 test('verdict strict', () => { assert.equal(readVerdict('OK.'), 'ok'); assert.equal(readVerdict(' mineur'), 'mineur'); assert.equal(readVerdict('je ne sais pas'), null); assert.equal(readVerdict(''), null); });
 test('flux et coût', () => { const s = { input: 0, output: 0, error: false }; assert.equal(readLine('data: {"choices":[{"delta":{"content":"yo"}}]}', s), 'yo'); readLine('data: {"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2}}', s); assert.equal(s.input, 5); assert.equal(readLine('data: [DONE]', s), ''); assert.equal(cost('libre', 1e6, 0), 100000); });
+test('version : app.js, index.html et admin portent le même numéro', async () => {
+  const { readFileSync } = await import('node:fs'); const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+  const app = read('app.js'), v = /const VERSION = '(\d+\.\d+)'/.exec(app)[1]; assert.equal(/const VERSIONS = \[\s*\['(\d+\.\d+)'/.exec(app)[1], v);
+  for (const f of ['index.html', 'admin/index.html']) assert.deepEqual([...new Set([...read(f).matchAll(/\?v=([\d.]+)/g)].map((m) => m[1]))], [v]);
+});
