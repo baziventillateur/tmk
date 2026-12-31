@@ -31,32 +31,30 @@ function buys() {
   const list = allBuys ? data.achats : data.achats.slice(0, 5);
   return `<section><h2>Achats</h2>${list.map((a) => `<div class="buy"><span>${esc(a.email)}</span><b>${a.refunded ? `<s>${euro(a.amount_cents)}</s>` : euro(a.amount_cents)}</b><small>${a.questions} questions${a.refunded ? ', remboursé' : ''}</small><small>${day(a.created_at)}</small></div>`).join('') || '<p class="empty">Aucun achat pour le moment. Ils apparaîtront ici dès que Stripe sera branché.</p>'}${data.achats.length > 5 ? `<button class="more" id="allBuys">${allBuys ? 'Réduire' : `Tout voir (${data.achats.length})`}</button>` : ''}</section>`;
 }
-const BOX = {
-  prompt: ["Consignes de l'IA", 'Le caractère de TMK : ton, longueur, sujets, humour.'],
-  regles: ['Ajouté à la fin des consignes', 'Rappel lu juste après tes consignes, à chaque réponse.'],
-  criteres: ['Critères du contrôle', 'Lus avant chaque réponse. Ajoute ici ce qui doit passer, ou ce qui doit être bloqué en plus.'],
-};
+const TEXTS = Object.fromEntries([
+  ['socle', '1. Lu avant tes critères', 'Ce que veut dire chaque mot. Garde MINEUR, AIDE, DANGER, SEXE et OK : TMK lit ces mots-là.'],
+  ['criteres', '2. Critères du contrôle', 'Les nuances : ce qui doit passer, ce qui doit être bloqué en plus.'],
+  ['rappel', '3. Lu après tes critères', 'Le dernier mot, en cas d’hésitation.'],
+  ['prompt', '1. Caractère', 'Ton, longueur, sujets, humour.'],
+  ['regles', '2. Ajouté à la fin', 'Rappel lu juste après, à chaque réponse.'],
+  ['fixe', '3. Limites de sécurité', 'Lues en dernier.'],
+].map((t) => [t[0], t]));
 const MSG = {
   refus_danger: ['Quand la demande sert à nuire', ''], refus_sexe: ['Quand on demande du porno', ''], refus_mineur: ['Quand un mineur est concerné', ''],
   refus_aide: ['Quand la personne semble en danger', 'Si tu retires le 3114, il est rajouté à la fin.'],
 };
 const origin = (k) => k === 'prompt' ? texts.origine : k.startsWith('refus_') ? texts.refus[k.slice(6)] ?? '' : texts[k] ?? '', current = (k) => saved[k]?.texte ?? origin(k);
-/** Textes rattachés à une rubrique : [clé, titre, explication]. */
-const PARTS = {
-  prompt: [],
-  regles: [['fixe', 'Limites de sécurité', 'Lues en dernier, à chaque réponse.']],
-  criteres: [['socle', 'Lu avant tes critères', 'Garde les cinq mots MINEUR, AIDE, DANGER, SEXE et OK : TMK lit ces mots-là.'], ['rappel', 'Lu après tes critères', '']],
-};
-const FIELDS = { ...BOX, ...MSG, ...Object.fromEntries(Object.values(PARTS).flat().map((p) => [p[0], p])) };
+const FIELDS = { ...TEXTS, ...MSG };
 const lock = (k) => `<details class="lock"><summary>🔒 Le verrou</summary><p class="note" style="margin-top:6px">${k === 'regles' ? 'Ajouté après ta version si tu modifies « Limites de sécurité ».' : 'Second contrôle, séparé, lancé si tu modifies « Lu avant » ou « Lu après ». S’il bloque, la question est bloquée.'} Seul texte non modifiable ici.</p><pre>${esc(k === 'regles' ? texts.verrou_reponse : texts.verrou)}</pre></details>`;
 function textBoxes() {
   if (!texts) return `<section><h2>Consignes de l'IA</h2><p class="empty">Consignes indisponibles. Touche « Actualiser ».</p></section>`;
   const field = (k, title, max) => `<textarea class="long" maxlength="${max}" aria-label="${title}">${esc(draft[k] ?? current(k))}</textarea>
     <div class="acts" style="margin:8px 0 0"><button class="btn main" data-save>Enregistrer</button><button class="btn" data-reset>Remettre le texte d'origine</button></div>`;
   const fold = (k, title, note, max) => `<details class="user" data-key="${k}" ${openMsg === k ? 'open' : ''}><summary><span>${title}</span><b></b><small>${saved[k] ? `Modifié le ${day(saved[k].le)}` : 'Texte d’origine'}</small></summary>${note ? `<p class="note">${note}</p>` : ''}${field(k, title, max)}</details>`;
-  return Object.entries(BOX).map(([k, [title, note]]) => `<section data-key="${k}"><h2>${title}</h2><p class="note">${note} Actif dès la question suivante.${saved[k] ? ` Modifié le ${day(saved[k].le)}.` : ''}</p>
-    ${field(k, title, 6000)}
-    ${PARTS[k].map(([key, t, n]) => fold(key, t, n, 6000)).join('')}${k === 'prompt' ? '' : lock(k)}</section>`).join('') + `<section><h2>Messages de refus</h2><p class="note">Ce que TMK écrit quand il bloque. Mets tes propres mots.</p>${Object.entries(MSG).map(([k, [title, note]]) => fold(k, title, note, 1500)).join('')}</section>`;
+  // Chaque texte est ouvert et modifiable sur place, dans l'ordre où l'IA le lit.
+  const box = (k) => { const [, title, note] = TEXTS[k]; return `<div class="txt" data-key="${k}"><h3>✏️ ${title}</h3><p class="note">${note}${saved[k] ? ` Modifié le ${day(saved[k].le)}.` : ''}</p>${field(k, title, 6000)}</div>`; };
+  return `<section><h2>Contrôle de chaque question</h2><p class="note">Trois textes, lus dans cet ordre avant chaque réponse. Touche un texte pour l'écrire à ta façon. Actif dès la question suivante.</p>${['socle', 'criteres', 'rappel'].map(box).join('')}${lock('criteres')}</section>
+    <section><h2>Consignes de l'IA</h2><p class="note">Comment TMK répond. Trois textes, lus dans cet ordre.</p>${['prompt', 'regles', 'fixe'].map(box).join('')}${lock('regles')}</section>` + `<section><h2>Messages de refus</h2><p class="note">Ce que TMK écrit quand il bloque. Mets tes propres mots.</p>${Object.entries(MSG).map(([k, [title, note]]) => fold(k, title, note, 1500)).join('')}</section>`;
 }
 function paint() {
   $('page').innerHTML = summary() + `<section><h2>Inscrits</h2><div class="tool"><input id="q" type="search" placeholder="Chercher un e-mail" aria-label="Chercher un e-mail" value="${esc(query)}"><select id="sort" aria-label="Trier">${[['last_at', 'Récents'], ['cout', 'Coût IA'], ['asked', 'Questions'], ['cents', 'Payé']].map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="users">${userRows()}</div></section>` + buys() + textBoxes(); sync();

@@ -12,3 +12,4 @@ body.adm{overflow:auto;height:auto}.adm header{position:sticky;top:0;z-index:2}.
 .free{display:flex;align-items:center;gap:8px}.free output{min-width:44px;text-align:center;font-size:22px;font-weight:700}.free .btn:not(.main){width:40px;font-size:18px;padding:4px}.free .main{margin-left:auto}
 .user[data-key] .acts{padding-bottom:10px}
 .acts+.user{margin-top:12px}
+.txt{padding-top:12px;margin-top:12px;border-top:1px solid var(--line)}.txt h3{margin:0 0 2px;font-size:14px}.txt textarea{background:var(--card)}
