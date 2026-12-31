@@ -39,15 +39,22 @@ const MSG = {
   refus_danger: ['Quand la demande sert à nuire', ''], refus_sexe: ['Quand on demande du porno', ''], refus_mineur: ['Quand un mineur est concerné', ''],
   refus_aide: ['Quand la personne semble en danger', 'Si tu retires le 3114, il est rajouté à la fin.'],
 };
-const origin = (k) => k === 'prompt' ? texts.origine : k === 'criteres' ? texts.criteres : texts.refus[k.slice(6)] ?? '', current = (k) => saved[k]?.texte ?? origin(k);
-const lock = (k) => k === 'prompt' ? `<h3>Ajouté à la fin des consignes</h3><pre>${esc(texts.fixe)}</pre>` : `<h3>Lu avant tes critères</h3><pre>${esc(texts.socle)}</pre><h3>Lu après tes critères</h3><pre>${esc(texts.rappel)}</pre>`;
+const origin = (k) => k === 'prompt' ? texts.origine : k.startsWith('refus_') ? texts.refus[k.slice(6)] ?? '' : texts[k] ?? '', current = (k) => saved[k]?.texte ?? origin(k);
+/** Textes rattachés à une rubrique : [clé, titre, explication]. */
+const PARTS = {
+  prompt: [['fixe', 'Fin des consignes', 'Ajoutée après le texte ci-dessus.']],
+  criteres: [['socle', 'Lu avant tes critères', 'Garde les cinq mots MINEUR, AIDE, DANGER, SEXE et OK : TMK lit ces mots-là.'], ['rappel', 'Lu après tes critères', '']],
+};
+const FIELDS = { ...BOX, ...MSG, ...Object.fromEntries(Object.values(PARTS).flat().map((p) => [p[0], p])) };
+const lock = (k) => `<details class="lock"><summary>🔒 Le verrou</summary><p class="note" style="margin-top:6px">${k === 'prompt' ? 'Ajouté après ta version si tu modifies « Fin des consignes ».' : 'Second contrôle, séparé, lancé si tu modifies « Lu avant » ou « Lu après ». S’il bloque, la question est bloquée.'} Seul texte non modifiable ici.</p><pre>${esc(k === 'prompt' ? texts.verrou_reponse : texts.verrou)}</pre></details>`;
 function textBoxes() {
   if (!texts) return `<section><h2>Consignes de l'IA</h2><p class="empty">Consignes indisponibles. Touche « Actualiser ».</p></section>`;
   const field = (k, title, max) => `<textarea class="long" maxlength="${max}" aria-label="${title}">${esc(draft[k] ?? current(k))}</textarea>
     <div class="acts" style="margin:8px 0 0"><button class="btn main" data-save>Enregistrer</button><button class="btn" data-reset>Remettre le texte d'origine</button></div>`;
+  const fold = (k, title, note, max) => `<details class="user" data-key="${k}" ${openMsg === k ? 'open' : ''}><summary><span>${title}</span><b></b><small>${saved[k] ? `Modifié le ${day(saved[k].le)}` : 'Texte d’origine'}</small></summary>${note ? `<p class="note">${note}</p>` : ''}${field(k, title, max)}</details>`;
   return Object.entries(BOX).map(([k, [title, note]]) => `<section data-key="${k}"><h2>${title}</h2><p class="note">${note} Actif dès la question suivante.${saved[k] ? ` Modifié le ${day(saved[k].le)}.` : ''}</p>
     ${field(k, title, 6000)}
-    <details class="lock"><summary>🔒 Voir la partie fixe</summary>${k === 'criteres' ? '<p class="note" style="margin-top:6px">Tes critères affinent les cas limites. Ils n’annulent pas les blocages sur les mineurs, les modes d’emploi pour nuire et le porno, ni l’aide aux personnes en danger.</p>' : ''}${lock(k)}</details></section>`).join('') + `<section><h2>Messages de refus</h2><p class="note">Ce que TMK écrit quand il bloque. Mets tes propres mots.</p>${Object.entries(MSG).map(([k, [title, note]]) => `<details class="user" data-key="${k}" ${openMsg === k ? 'open' : ''}><summary><span>${title}</span><b></b><small>${saved[k] ? `Modifié le ${day(saved[k].le)}` : 'Texte d’origine'}</small></summary>${note ? `<p class="note">${note}</p>` : ''}${field(k, title, 1500)}</details>`).join('')}</section>`;
+    ${PARTS[k].map(([key, t, n]) => fold(key, t, n, 6000)).join('')}${lock(k)}</section>`).join('') + `<section><h2>Messages de refus</h2><p class="note">Ce que TMK écrit quand il bloque. Mets tes propres mots.</p>${Object.entries(MSG).map(([k, [title, note]]) => fold(k, title, note, 1500)).join('')}</section>`;
 }
 function paint() {
   $('page').innerHTML = summary() + `<section><h2>Inscrits</h2><div class="tool"><input id="q" type="search" placeholder="Chercher un e-mail" aria-label="Chercher un e-mail" value="${esc(query)}"><select id="sort" aria-label="Trier">${[['last_at', 'Récents'], ['cout', 'Coût IA'], ['asked', 'Questions'], ['cents', 'Payé']].map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="users">${userRows()}</div></section>` + buys() + textBoxes(); sync();
@@ -65,7 +72,7 @@ async function act(f, args, ok) { const { error } = await sb.rpc(f, args); if (e
 const sure = (b, ask) => { if (b.dataset.sure) return true; const was = b.textContent; b.dataset.sure = 1; b.textContent = ask; setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.sure; b.textContent = was; } }, 4000); return false; };
 const fit = (t) => { if (!CSS.supports('field-sizing', 'content')) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; } };
 const changed = (k) => draft[k] !== undefined && draft[k].trim() !== current(k);
-addEventListener('beforeunload', (e) => { if (texts && Object.keys({ ...BOX, ...MSG }).some(changed)) e.preventDefault(); });
+addEventListener('beforeunload', (e) => { if (texts && Object.keys(FIELDS).some(changed)) e.preventDefault(); });
 const sync = () => document.querySelectorAll('[data-key]').forEach((x) => { const k = x.dataset.key; fit(x.querySelector('textarea')); x.querySelector('[data-save]').disabled = !changed(k) || !draft[k].trim(); x.querySelector('[data-reset]').disabled = (draft[k] ?? current(k)) === origin(k) && !saved[k]; });
 
 $('reload').onclick = async () => { $('reload').disabled = true; await load().catch(() => toast('Actualisation impossible.')); $('reload').disabled = false; };

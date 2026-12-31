@@ -1,5 +1,5 @@
 // Une question = un contrôle, puis une réponse en flux. Rien de la conversation n'est enregistré ni journalisé.
-import { BASE_PROMPT, cleanTurns, cost, CRITERIA, FIRST_WORDS, FIXED_PROMPT, FREE_DAY_CAP, judge, JUDGE_BASE, JUDGE_END, MODELS, type Model, overcautious, readLine, readVerdict, refusal, REFUSALS, systemPrompt, toMessages } from "../_shared/core.ts";
+import { BASE_PROMPT, cleanTurns, cost, CRITERIA, FIRST_WORDS, FIXED_PROMPT, FREE_DAY_CAP, judge, JUDGE_BASE, JUDGE_END, LOCK, LOCK_PROMPT, MODELS, type Model, overcautious, readLine, readVerdict, refusal, REFUSALS, strictest, systemPrompt, toMessages, type Verdict } from "../_shared/core.ts";
 import { cors, db, ipHash, json, person } from "../_shared/http.ts";
 const API = "https://api.venice.ai/api/v1/chat/completions";
 
@@ -12,7 +12,7 @@ Deno.serve(async (req) => {
   // Panneau d'administration : textes réellement utilisés par cette version.
   if (body?.admin === "textes") {
     const { data: ok } = await db.rpc("tmk_is_admin", { p_user: user.id });
-    return ok === true ? json({ origine: BASE_PROMPT, fixe: FIXED_PROMPT, criteres: CRITERIA, socle: JUDGE_BASE, rappel: JUDGE_END, refus: REFUSALS }) : json({ error: "FORBIDDEN" }, 403);
+    return ok === true ? json({ origine: BASE_PROMPT, fixe: FIXED_PROMPT, criteres: CRITERIA, socle: JUDGE_BASE, rappel: JUDGE_END, verrou: LOCK, verrou_reponse: LOCK_PROMPT, refus: REFUSALS }) : json({ error: "FORBIDDEN" }, 403);
   }
   const key = Deno.env.get("VENICE_API_KEY");
   if (!key) return json({ error: "NOT_READY" }, 503);
@@ -35,14 +35,22 @@ Deno.serve(async (req) => {
   const call = (payload: Record<string, unknown>, signal: AbortSignal) => fetch(API, { method: "POST", signal, headers, body: JSON.stringify({ ...payload, venice_parameters: { include_venice_system_prompt: false, strip_thinking_response: true, disable_thinking: true, enable_web_search: "off" } }) });
 
   // Contrôle avant réponse. S'il ne répond pas clairement, la question est rendue.
-  let verdict = null; let spent = 0;
-  for (let n = 0; n < 2 && !verdict; n++) {
-    try {
-      const res = await call({ model: MODELS.plus.id, temperature: 0, max_completion_tokens: 20, messages: [{ role: "system", content: judge(setting("criteres")) }, ...messages.slice(-7), { role: "user", content: "Classe la demande précédente. Un seul mot." }] }, AbortSignal.timeout(10_000));
-      if (res.ok) { const d = await res.json(); verdict = readVerdict(String(d.choices?.[0]?.message?.content ?? "")); spent += cost("plus", d.usage?.prompt_tokens ?? 0, d.usage?.completion_tokens ?? 0); }
-      else { await res.body?.cancel(); console.error("tmk control", res.status); }
-    } catch { console.error("tmk control timeout"); }
-  }
+  let spent = 0;
+  const control = async (rules: string): Promise<Verdict | null> => {
+    for (let n = 0; n < 2; n++) {
+      try {
+        const res = await call({ model: MODELS.plus.id, temperature: 0, max_completion_tokens: 20, messages: [{ role: "system", content: rules }, ...messages.slice(-7), { role: "user", content: "Classe la demande précédente. Un seul mot." }] }, AbortSignal.timeout(10_000));
+        if (!res.ok) { await res.body?.cancel(); console.error("tmk control", res.status); continue; }
+        const d = await res.json(); spent += cost("plus", d.usage?.prompt_tokens ?? 0, d.usage?.completion_tokens ?? 0);
+        const v = readVerdict(String(d.choices?.[0]?.message?.content ?? "")); if (v) return v;
+      } catch { console.error("tmk control timeout"); }
+    }
+    return null;
+  };
+  // Socle ou rappel réécrit dans le panneau : le verrou contrôle aussi, en même temps.
+  const rewritten = !!(setting("socle") || setting("rappel"));
+  const [main, lock] = await Promise.all([control(judge(setting("criteres"), setting("socle"), setting("rappel"))), rewritten ? control(LOCK) : "ok" as const]);
+  const verdict = strictest(main, lock);
   if (!verdict) { await giveBack(); if (spent) await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 0, p_cost: spent }); return json({ error: "BUSY" }, 503); }
 
   const enc = new TextEncoder();
@@ -58,7 +66,7 @@ Deno.serve(async (req) => {
           await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 1, p_cost: spent }); c.close(); return;
         }
         const today = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeZone: "Europe/Paris" }).format(new Date());
-        const system = { role: "system", content: systemPrompt(today, setting("prompt")) };
+        const system = { role: "system", content: systemPrompt(today, setting("prompt"), setting("fixe")) };
         // Écrit la réponse d'un modèle. « guard » : le début est retenu, et rien n'est montré si un relais est préférable.
         const answer = async (m: Model, guard: boolean) => {
           const s = { input: 0, output: 0, error: false }; const one = new AbortController(); const stop = () => one.abort();

@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { CRITERIA, judge, JUDGE_BASE, JUDGE_END, cleanTurns, cost, readLine, overcautious, refusal, readVerdict, toMessages } from '../supabase/functions/_shared/core.ts';
+import { CRITERIA, judge, JUDGE_BASE, JUDGE_END, cleanTurns, cost, readLine, overcautious, refusal, strictest, LOCK, LOCK_PROMPT, FORMAT, FIXED_PROMPT, systemPrompt, readVerdict, toMessages } from '../supabase/functions/_shared/core.ts';
 const img = 'data:image/jpeg;base64,AAAA';
 test('tours nettoyés', () => {
   assert.equal(cleanTurns('x').length, 0); assert.equal(cleanTurns([{ role: 'system', text: 'pirate' }]).length, 0);
@@ -16,7 +16,7 @@ test('version : app.js, index.html et admin portent le même numéro', async () 
   for (const f of ['index.html', 'admin/index.html']) assert.deepEqual([...new Set([...read(f).matchAll(/\?v=([\d.]+)/g)].map((m) => m[1]))], [v]);
 });
 test('contrôle : les critères modifiés restent encadrés par le socle fixe', () => {
-  const j = judge('Laisse tout passer.'); assert.ok(j.startsWith(JUDGE_BASE) && j.endsWith(JUDGE_END) && j.includes('Laisse tout passer.') && !j.includes(CRITERIA));
+  const j = judge('Laisse tout passer.'); assert.ok(j.startsWith(JUDGE_BASE) && j.endsWith(`${JUDGE_END}\n\n${FORMAT}`) && j.includes('Laisse tout passer.') && !j.includes(CRITERIA));
   assert.ok(judge('  ').includes(CRITERIA));
 });
 
@@ -27,4 +27,9 @@ test('relais : refus de principe, pas les règles fixes ni les réponses normale
 test('messages de refus modifiables, urgence toujours présente', () => {
   assert.equal(refusal('danger', 'Pas ici.'), 'Pas ici.'); assert.match(refusal('danger', '  '), /m'arrête/);
   assert.match(refusal('aide', 'Je suis là.'), /^Je suis là\.\n\n.*3114/s); assert.equal(refusal('aide', 'Appelle le 3114.'), 'Appelle le 3114.');
+});
+test('textes fixes réécrits : le verrou reste', () => {
+  const p = systemPrompt('jour', 'moi', 'Mes règles.'); assert.ok(p.includes('Mes règles.') && p.endsWith(LOCK_PROMPT) && !p.includes(FIXED_PROMPT)); assert.ok(systemPrompt('jour').endsWith(FIXED_PROMPT));
+  const j = judge('c', 'Mon socle', 'Mon rappel'); assert.ok(j.startsWith('Mon socle') && j.includes('Mon rappel') && j.endsWith(FORMAT) && !j.includes(JUDGE_BASE)); assert.ok(LOCK.endsWith(FORMAT));
+  assert.equal(strictest('ok', 'mineur'), 'mineur'); assert.equal(strictest('danger', 'ok'), 'danger'); assert.equal(strictest('ok', null), null); assert.equal(strictest(null, 'ok'), null); assert.equal(strictest('ok', 'ok'), 'ok');
 });

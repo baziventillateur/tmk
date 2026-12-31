@@ -11,3 +11,4 @@ body.adm{overflow:auto;height:auto}.adm header{position:sticky;top:0;z-index:2}.
 @media(pointer:coarse){.adm input,.adm select{min-height:40px}.adm .long{font-size:16px}.btn{min-height:38px}}
 .free{display:flex;align-items:center;gap:8px}.free output{min-width:44px;text-align:center;font-size:22px;font-weight:700}.free .btn:not(.main){width:40px;font-size:18px;padding:4px}.free .main{margin-left:auto}
 .user[data-key] .acts{padding-bottom:10px}
+.acts+.user{margin-top:12px}

@@ -4,8 +4,9 @@ import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html (un test vérifie qu'ils sont égaux).
-const VERSION = '1.08';
+const VERSION = '1.09';
 const VERSIONS = [
+  ['1.09', '31/12/2026 18:10', 'Petites améliorations du contrôle des questions'],
   ['1.08', '31/12/2026 18:00', 'Nouveau choix « Auto » : DeepSeek répond, et Libre prend le relais s’il rame ou se défile'],
   ['1.07', '31/12/2026 17:55', 'Nouveau style : deux couleurs, plus de relief, animations au toucher ; accueil redessiné'],
   ['1.06', '31/12/2026 17:40', 'Nouvel écran de paiement, plus clair et plus rassurant ; TMK devient « by PaceApp »'],
@@ -13,7 +14,6 @@ const VERSIONS = [
   ['1.04', '31/12/2026 17:17', 'Connexion : les codes reçus par e-mail passent aussi à 8 chiffres'],
   ['1.03', '31/12/2026 17:12', 'Un menu explique les deux IA au choix, et TMK répond plus librement'],
   ['1.02', '31/12/2026 17:11', 'Les réponses arrivent mot par mot, avec une animation pendant l’attente'],
-  ['1.01', '31/12/2026 16:59', 'TMK est en ligne : questions écrites, à la voix ou avec une photo'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
