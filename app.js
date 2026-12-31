@@ -6,7 +6,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
 const ADMIN = 'baziventillateur@gmail.com';
-const MODES = { libre: '🔓 Libre', plus: '🐉 Libre +' };
+const MODES = { libre: 'Libre', plus: 'DeepSeek' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const md = (t) => DOMPurify.sanitize(marked.parse(t, { breaks: true }), { FORBID_TAGS: ['img', 'style', 'form', 'input', 'iframe', 'video', 'audio'], FORBID_ATTR: ['style'] });
 DOMPurify.addHook('afterSanitizeAttributes', (n) => { if (n.tagName === 'A') { n.target = '_blank'; n.rel = 'noopener noreferrer'; } });
@@ -172,7 +172,7 @@ $('feed').onclick = (e) => { const b = e.target.closest('button'); if (!b) retur
   if (b.dataset.copy) navigator.clipboard.writeText(c.turns[b.dataset.copy].text).then(() => toast('Copié'), () => toast('Copie refusée'));
   if (b.dataset.say) { if (speechSynthesis.speaking) return speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(c.turns[b.dataset.say].text.replace(/[*_#`>|]/g, '')); u.lang = 'fr-FR'; speechSynthesis.speak(u); }
   if ('again' in b.dataset && !busy) { if (!remaining()) return pay(); c.turns.pop(); save(); paint(); ask(); } };
-$('send').onclick = send; $('mic').onclick = voice; $('me').onclick = me; $('left').onclick = () => (remaining() ? me() : pay()); $('mode').onclick = () => { mode = mode === 'libre' ? 'plus' : 'libre'; store.set('mode', mode); paintSide(); toast(mode === 'plus' ? 'Libre + : plus fort, un peu plus lent' : 'Libre : le plus direct'); };
+$('send').onclick = send; $('mic').onclick = voice; $('me').onclick = me; $('left').onclick = () => (remaining() ? me() : pay()); $('mode').onclick = () => { mode = mode === 'libre' ? 'plus' : 'libre'; store.set('mode', mode); paintSide(); toast(mode === 'plus' ? 'DeepSeek activé' : 'Libre activé'); };
 $('photo').onclick = () => $('pick').click(); $('pick').onchange = (e) => { addPhotos(e.target.files); e.target.value = ''; };
 $('shots').onclick = (e) => { const b = e.target.closest('[data-shot]'); if (b) { shots.splice(b.dataset.shot, 1); paintShots(); } };
 $('text').oninput = grow; $('text').onpaste = (e) => { if (e.clipboardData.files.length) { e.preventDefault(); addPhotos(e.clipboardData.files); } };
