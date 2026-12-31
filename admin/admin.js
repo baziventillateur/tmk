@@ -6,6 +6,7 @@ const toast = (t) => { $('toast').textContent = t; $('toast').classList.add('on'
 const euro = (c) => (c / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: c % 100 ? 2 : 0 }), day = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: '2-digit' });
 const usd = (m) => { const v = m / 1e6; return (v && v < .01 ? v.toFixed(4) : v.toFixed(2)).replace('.', ',') + ' $'; };
 const ago = (d) => { const m = Math.round((Date.now() - new Date(d)) / 6e4); return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : day(d); };
+let log = [], logAll = false, logBad = false, logFind = '', logT = 0;
 let data = null, texts = null, all = false, allBuys = false, query = '', sort = 'last_at', open = null, openMsg = null, saved = {}, freeDraft = null; const draft = {};
 
 const kpi = (n, l) => `<div><b>${esc(n)}</b>${l}</div>`;
@@ -31,6 +32,20 @@ function buys() {
   const list = allBuys ? data.achats : data.achats.slice(0, 5);
   return `<section><h2>Achats</h2>${list.map((a) => `<div class="buy"><span>${esc(a.email)}</span><b>${a.refunded ? `<s>${euro(a.amount_cents)}</s>` : euro(a.amount_cents)}</b><small>${a.questions} questions${a.refunded ? ', remboursé' : ''}</small><small>${day(a.created_at)}</small></div>`).join('') || '<p class="empty">Aucun achat pour le moment. Ils apparaîtront ici dès que Stripe sera branché.</p>'}${data.achats.length > 5 ? `<button class="more" id="allBuys">${allBuys ? 'Réduire' : `Tout voir (${data.achats.length})`}</button>` : ''}</section>`;
 }
+const hour = (d) => { const x = new Date(d), t = x.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); return x.toDateString() === new Date().toDateString() ? t : `${day(d)}, ${t}`; };
+const WHY = { danger: 'Bloquée : danger', sexe: 'Bloquée : porno', mineur: 'Bloquée : mineur', aide: 'Message d’aide' };
+// Journal : une ligne par question, la réponse s'ouvre d'un appui. 8 lignes, puis « Tout voir ».
+function logRows() {
+  const list = logAll ? log : log.slice(0, 8);
+  return (list.map((l) => `<details class="user" data-log="${l.id}"><summary><span>${l.verdict === 'aide' ? '<i>Contenu non enregistré</i>' : esc(l.question) || '<i>Photo sans texte</i>'}</span><small>${hour(l.at)}</small><small>${l.photos ? '📷 ' : ''}${l.paid ? 'Payée' : 'Gratuite'}</small>${WHY[l.verdict] ? `<small class="off">${WHY[l.verdict]}</small>` : '<small></small>'}</summary>
+    ${l.verdict === 'aide' ? '<p class="note">La personne semblait en détresse : TMK lui a donné le 3114. Ce qu’elle a écrit n’est pas gardé.</p>' : `<div class="qa"><b>Question</b><p>${esc(l.question) || '(photo)'}</p><b>Réponse</b><p>${esc(l.answer) || '(vide)'}</p></div>`}<div class="acts"><button class="btn" data-logdel="${l.id}">Effacer</button></div></details>`).join('')
+    || `<p class="empty">${logFind || logBad ? 'Rien ne correspond.' : 'Aucun échange enregistré pour le moment.'}</p>`) + (log.length > 8 || logAll ? `<button class="more" id="logMore">${logAll ? 'Réduire' : 'Tout voir'}</button>` : '');
+}
+const logBox = () => `<section><h2>Questions posées</h2><p class="note">Touche une question pour lire la réponse. Gardées 30 jours, sans le nom ni l'e-mail.</p><div class="tool"><input id="logQ" type="search" placeholder="Chercher un mot" aria-label="Chercher dans les questions" value="${esc(logFind)}"><select id="logF" aria-label="Filtrer"><option value="">Toutes</option><option value="1" ${logBad ? 'selected' : ''}>Bloquées</option></select></div><div id="log">${logRows()}</div>${log.length ? '<button class="more" id="logClear">Vider le journal</button>' : ''}</section>`;
+async function loadLog() { const n = ++logT, { data: d, error } = await sb.rpc('tmk_panel_log', { p_blocked: logBad, p_find: logFind, p_limit: logAll ? 300 : 9 }); if (n !== logT) return; if (error) return toast('Journal indisponible.'); log = d; if ($('log')) $('log').innerHTML = logRows(); }
+let push = null; const pushDraft = { titre: '', texte: '' };
+const pushBox = () => `<section><h2>Notifications</h2><p class="note">${push ? `${push.appareils} appareil${push.appareils > 1 ? 's' : ''} abonné${push.appareils > 1 ? 's' : ''}.${push.dernier ? ` Dernier envoi ${ago(push.dernier.le)} : « ${esc(push.dernier.titre)} ».` : ' Aucun envoi pour le moment.'}` : 'Indisponible.'} Pas trop souvent, sinon les gens les coupent.</p><div class="tool"><input id="pushT" maxlength="60" placeholder="Titre" aria-label="Titre" value="${esc(pushDraft.titre)}"></div><textarea id="pushB" class="long short" maxlength="180" placeholder="Message" aria-label="Message">${esc(pushDraft.texte)}</textarea><div class="acts" style="margin:8px 0 0"><button class="btn" data-push="essai">M'envoyer un essai</button><button class="btn main" data-push="tous" ${push?.appareils ? '' : 'disabled'}>Envoyer à tous</button></div></section>`;
+async function edge(f, b) { const { data: s } = await sb.auth.getSession(); return fetch(`${SUPABASE_URL}/functions/v1/${f}`, { method: 'POST', body: JSON.stringify(b), headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s.session.access_token}`, 'Content-Type': 'application/json' } }).then((x) => x.ok ? x.json() : null).catch(() => null); }
 const TEXTS = Object.fromEntries([
   ['socle', '1. Lu avant tes critères', 'Ce que veut dire chaque mot. Garde MINEUR, AIDE, DANGER, SEXE et OK : TMK lit ces mots-là.'],
   ['criteres', '2. Critères du contrôle', 'Les nuances : ce qui doit passer, ce qui doit être bloqué en plus.'],
@@ -57,15 +72,15 @@ function textBoxes() {
     <section><h2>Consignes de l'IA</h2><p class="note">Comment TMK répond. Trois textes, lus dans cet ordre.</p>${['prompt', 'regles', 'fixe'].map(box).join('')}${lock('regles')}</section>` + `<section><h2>Messages de refus</h2><p class="note">Ce que TMK écrit quand il bloque. Mets tes propres mots.</p>${Object.entries(MSG).map(([k, [title, note]]) => fold(k, title, note, 1500)).join('')}</section>`;
 }
 function paint() {
-  $('page').innerHTML = summary() + `<section><h2>Inscrits</h2><div class="tool"><input id="q" type="search" placeholder="Chercher un e-mail" aria-label="Chercher un e-mail" value="${esc(query)}"><select id="sort" aria-label="Trier">${[['last_at', 'Récents'], ['cout', 'Coût IA'], ['asked', 'Questions'], ['cents', 'Payé']].map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="users">${userRows()}</div></section>` + buys() + textBoxes(); sync();
+  $('page').innerHTML = summary() + `<section><h2>Inscrits</h2><div class="tool"><input id="q" type="search" placeholder="Chercher un e-mail" aria-label="Chercher un e-mail" value="${esc(query)}"><select id="sort" aria-label="Trier">${[['last_at', 'Récents'], ['cout', 'Coût IA'], ['asked', 'Questions'], ['cents', 'Payé']].map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="users">${userRows()}</div></section>` + logBox() + buys() + pushBox() + textBoxes(); sync();
 }
 const gate = (t, link = 'Ouvrir TMK et me connecter') => { $('page').innerHTML = `<section><h2>Accès réservé</h2><p class="note">${esc(t)}</p><a class="btn" style="display:inline-block;text-decoration:none;color:inherit" href="../">${link}</a></section>`; };
 async function load() {
   const { data: s } = await sb.auth.getSession();
   if (!s.session || s.session.user.is_anonymous) return gate('Connecte-toi d’abord sur TMK avec ton adresse d’administrateur, puis reviens ici.');
-  const [p, x, r] = await Promise.all([sb.rpc('tmk_panel'), sb.rpc('tmk_panel_texts'), fetch(`${SUPABASE_URL}/functions/v1/tmk-chat`, { method: 'POST', body: '{"admin":"textes"}', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s.session.access_token}`, 'Content-Type': 'application/json' } }).then((x) => x.ok ? x.json() : null).catch(() => null)]);
+  const [p, x, r, g, n] = await Promise.all([sb.rpc('tmk_panel'), sb.rpc('tmk_panel_texts'), fetch(`${SUPABASE_URL}/functions/v1/tmk-chat`, { method: 'POST', body: '{"admin":"textes"}', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s.session.access_token}`, 'Content-Type': 'application/json' } }).then((x) => x.ok ? x.json() : null).catch(() => null), sb.rpc('tmk_panel_log', { p_blocked: logBad, p_find: logFind, p_limit: logAll ? 300 : 9 }), edge('tmk-push', { panneau: true })]); push = n ?? push;
   if (p.error) { if (/FORBIDDEN/.test(p.error.message)) return gate('Ce compte n’est pas administrateur.'); if (data) return toast('Actualisation impossible. Vérifie ta connexion.'); return gate('Le panneau ne répond pas. Vérifie ta connexion, puis recharge la page.', 'Retour à TMK'); }
-  data = p.data; if (!x.error) saved = x.data; texts = r ?? texts; paint();
+  data = p.data; if (!g.error) log = g.data; if (!x.error) saved = x.data; texts = r ?? texts; paint();
 }
 async function act(f, args, ok) { const { error } = await sb.rpc(f, args); if (error) { toast(/SELF/.test(error.message) ? 'Tu ne peux pas bloquer ton propre compte.' : 'Non enregistré. Réessaie.'); return false; } await load(); toast(ok); return true; }
 /** Premier appui : demande confirmation pendant 4 s. Second appui : vrai. */
@@ -76,12 +91,21 @@ addEventListener('beforeunload', (e) => { if (texts && Object.keys(FIELDS).some(
 const sync = () => document.querySelectorAll('[data-key]').forEach((x) => { const k = x.dataset.key; fit(x.querySelector('textarea')); x.querySelector('[data-save]').disabled = !changed(k) || !draft[k].trim(); x.querySelector('[data-reset]').disabled = (draft[k] ?? current(k)) === origin(k) && !saved[k]; });
 
 $('reload').onclick = async () => { $('reload').disabled = true; await load().catch(() => toast('Actualisation impossible.')); $('reload').disabled = false; };
-$('page').addEventListener('input', (e) => { if (e.target.id === 'q') { query = e.target.value; $('users').innerHTML = userRows(); } if (e.target.id === 'sort') { sort = e.target.value; $('users').innerHTML = userRows(); } const k = e.target.closest('[data-key]')?.dataset.key; if (k) { draft[k] = e.target.value; sync(); } });
+$('page').addEventListener('input', (e) => { if (e.target.id === 'pushT') pushDraft.titre = e.target.value; if (e.target.id === 'pushB') pushDraft.texte = e.target.value; if (e.target.id === 'logQ') { logFind = e.target.value; clearTimeout(loadLog.t); loadLog.t = setTimeout(loadLog, 300); } if (e.target.id === 'logF') { logBad = !!e.target.value; loadLog(); } if (e.target.id === 'q') { query = e.target.value; $('users').innerHTML = userRows(); } if (e.target.id === 'sort') { sort = e.target.value; $('users').innerHTML = userRows(); } const k = e.target.closest('[data-key]')?.dataset.key; if (k) { draft[k] = e.target.value; sync(); } });
 $('page').addEventListener('toggle', (e) => { const m = e.target.dataset?.key; if (m) { openMsg = e.target.open ? m : openMsg === m ? null : openMsg; if (e.target.open) fit(e.target.querySelector('textarea')); }
   const u = e.target.dataset?.user; if (u) open = e.target.open ? u : open === u ? null : open; }, true);
 $('page').addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return; const id = b.closest('[data-user]')?.dataset.user;
   if (b.id === 'allUsers') { all = !all; $('users').innerHTML = userRows(); }
+  else if (b.dataset.push) {
+    const essai = b.dataset.push === 'essai', { titre, texte } = pushDraft; if (!titre.trim() || !texte.trim()) return toast('Écris un titre et un message.');
+    if (!essai && !sure(b, `Confirmer : ${push.appareils} appareil${push.appareils > 1 ? 's' : ''}`)) return;
+    b.disabled = true; const r = await edge('tmk-push', { envoyer: { titre, texte, essai } }); if (r && !essai && r.sent) pushDraft.titre = pushDraft.texte = ''; await load();
+    toast(!r ? 'Envoi impossible.' : r.sent ? `Envoyé à ${r.sent} appareil${r.sent > 1 ? 's' : ''}.` : 'Aucun appareil. Active d’abord les notifications sur TMK.');
+  }
+  else if (b.id === 'logMore') { logAll = !logAll; await loadLog(); }
+  else if (b.dataset.logdel) { if (sure(b, 'Confirmer')) { b.disabled = true; await act('tmk_panel_log_clear', { p_id: Number(b.dataset.logdel) }, 'Échange effacé.'); } }
+  else if (b.id === 'logClear') { if (sure(b, 'Confirmer : tout effacer')) { b.disabled = true; await act('tmk_panel_log_clear', {}, 'Journal vidé.'); } }
   else if (b.id === 'allBuys') { allBuys = !allBuys; paint(); }
   else if (b.dataset.gift) { if (!sure(b, `Confirmer : +${b.dataset.gift}`)) return; b.disabled = true; await act('tmk_panel_account', { p_user: id, p_gift: Number(b.dataset.gift) }, `${b.dataset.gift} questions offertes.`); b.disabled = false; }
   else if (b.dataset.step) { freeDraft = Math.min(20, Math.max(0, (freeDraft ?? data.gratuites) + Number(b.dataset.step))); $('freeN').textContent = freeDraft; $('saveFree').disabled = freeDraft === data.gratuites; }

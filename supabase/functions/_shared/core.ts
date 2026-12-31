@@ -101,6 +101,8 @@ export function refusal(v: Exclude<Verdict, 'ok'>, custom?: string | null): stri
   const text = custom?.trim().slice(0, 1500); if (!text) return REFUSALS[v];
   return v === 'aide' && !/\b3114\b/.test(text) ? `${text}\n\n${URGENCE}` : text;
 }
+/** Journal : e-mails et longs numéros (téléphone, carte, IBAN) masqués avant l'enregistrement. */
+export const mask = (s: string) => s.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[e-mail]').replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,4})?\b/g, '[numéro]').replace(/\+?\d(?:[ .-]?\d){8,}/g, '[numéro]');
 /** Une ligne du flux Venice → texte ; compte les jetons au passage. */
 export function readLine(line: string, s: { input: number; output: number; error: boolean }): string {
   if (!line.startsWith('data:')) return '';

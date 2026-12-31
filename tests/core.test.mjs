@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { PACKS, pickPack, FIXED_PROMPT as FP, systemPrompt as SP, CRITERIA, judge, JUDGE_BASE, JUDGE_END, cleanTurns, cost, readLine, overcautious, RULES, systemPrompt, FIXED_PROMPT, strictest, LOCK, LOCK_PROMPT, FORMAT, refusal, readVerdict, toMessages } from '../supabase/functions/_shared/core.ts';
+import { mask, PACKS, pickPack, FIXED_PROMPT as FP, systemPrompt as SP, CRITERIA, judge, JUDGE_BASE, JUDGE_END, cleanTurns, cost, readLine, overcautious, RULES, systemPrompt, FIXED_PROMPT, strictest, LOCK, LOCK_PROMPT, FORMAT, refusal, readVerdict, toMessages } from '../supabase/functions/_shared/core.ts';
 import test from 'node:test'; import assert from 'node:assert/strict';
 const img = 'data:image/jpeg;base64,AAAA';
 test('tours nettoyés', () => {
@@ -40,4 +40,9 @@ test('textes fixes réécrits : le verrou reste', () => {
   const p = systemPrompt('jour', 'moi', null, 'Mes règles.'); assert.ok(p.includes('Mes règles.') && p.endsWith(LOCK_PROMPT) && !p.includes(FIXED_PROMPT)); assert.ok(systemPrompt('jour').endsWith(FIXED_PROMPT));
   const j = judge('c', 'Mon socle', 'Mon rappel'); assert.ok(j.startsWith('Mon socle') && j.includes('Mon rappel') && j.endsWith(FORMAT) && !j.includes(JUDGE_BASE)); assert.ok(LOCK.endsWith(FORMAT));
   assert.equal(strictest('ok', 'mineur'), 'mineur'); assert.equal(strictest('danger', 'ok'), 'danger'); assert.equal(strictest('ok', null), null); assert.equal(strictest(null, 'ok'), null); assert.equal(strictest('ok', 'ok'), 'ok');
+});
+test('journal : e-mails et longs numéros masqués, le reste intact', () => {
+  assert.equal(mask('Écris à jean.dupont@orange.fr ou au 06 12 34 56 78'), 'Écris à [e-mail] ou au [numéro]');
+  assert.equal(mask('+33 6 12 34 56 78, FR76 3000 6000 0112 3456 7890 189'), '[numéro], [numéro]');
+  assert.equal(mask('En 2027, 1 500 € pour 42 personnes ?'), 'En 2027, 1 500 € pour 42 personnes ?');
 });

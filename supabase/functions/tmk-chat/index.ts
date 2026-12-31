@@ -1,5 +1,5 @@
-// Une question = un contrôle, puis une réponse en flux. Rien de la conversation n'est enregistré ni journalisé.
-import { BASE_PROMPT, cleanTurns, cost, CRITERIA, FIRST_WORDS, FIXED_PROMPT, FREE_DAY_CAP, judge, JUDGE_BASE, JUDGE_END, LOCK, LOCK_PROMPT, MODELS, type Model, overcautious, readLine, readVerdict, refusal, REFUSALS, RULES, strictest, systemPrompt, toMessages, type Verdict } from "../_shared/core.ts";
+// Une question = un contrôle, puis une réponse en flux. Journal (question et réponse, sans compte) seulement si la page affiche l'avis aux visiteurs.
+import { BASE_PROMPT, cleanTurns, cost, CRITERIA, FIRST_WORDS, FIXED_PROMPT, FREE_DAY_CAP, judge, JUDGE_BASE, JUDGE_END, LOCK, LOCK_PROMPT, mask, MODELS, type Model, overcautious, readLine, readVerdict, refusal, REFUSALS, RULES, strictest, systemPrompt, toMessages, type Verdict } from "../_shared/core.ts";
 import { cors, db, ipHash, json, person } from "../_shared/http.ts";
 const API = "https://api.venice.ai/api/v1/chat/completions";
 
@@ -60,13 +60,19 @@ Deno.serve(async (req) => {
   const upstream = new AbortController();
   const stream = new ReadableStream<Uint8Array>({
     async start(c) {
-      const send = (e: unknown) => { try { c.enqueue(enc.encode(`data: ${JSON.stringify(e)}\n\n`)); } catch { /* parti */ } };
+      let said = "";
+      const note = async () => {
+        if (body?.avis !== 1) return; const q = turns[turns.length - 1];
+        const { error } = await db.rpc("tmk_log_add", { p_question: mask(q.text), p_answer: mask(said), p_verdict: verdict, p_paid: kind === "paid", p_photos: q.images.length });
+        if (error) console.error("tmk log", error.code);
+      };
+      const send = (e: { t: string; v?: string; [k: string]: unknown }) => { if (e.t === "text") said += e.v ?? ""; try { c.enqueue(enc.encode(`data: ${JSON.stringify(e)}\n\n`)); } catch { /* parti */ } };
       let chars = 0, failed = false;
       try {
         if (verdict !== "ok") {
           // Refus et message d'aide : jamais facturés.
           await giveBack(); if (verdict !== "aide") await db.rpc("tmk_refused", { p_user: user.id, p_ip }); send({ t: "text", v: refusal(verdict, setting(`refus_${verdict}`)) }); send({ t: "done", free: true });
-          await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 1, p_cost: spent, p_free: kind === "free" }); c.close(); return;
+          await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 1, p_cost: spent, p_free: kind === "free" }); await note(); c.close(); return;
         }
         const today = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeZone: "Europe/Paris" }).format(new Date());
         const system = { role: "system", content: systemPrompt(today, setting("prompt"), setting("regles"), setting("fixe")) };
@@ -104,6 +110,7 @@ Deno.serve(async (req) => {
       } catch { failed = true; }
       if (!chars && !upstream.signal.aborted) { await giveBack(); send({ t: "error", code: "BUSY" }); } else send({ t: "done", cut: failed });
       await db.rpc("tmk_spend", { p_user: user.id, p_asked: chars ? 1 : 0, p_refused: 0, p_cost: spent, p_free: kind === "free" });
+      if (chars) await note();
       try { c.close(); } catch { /* parti */ }
     },
     cancel() { upstream.abort(); },

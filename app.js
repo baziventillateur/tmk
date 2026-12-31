@@ -2,10 +2,12 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.13';
 
-// Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html (un test vérifie qu'ils sont égaux).
-const VERSION = '1.12';
+// Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et l'import de bienvenue.js.
+const VERSION = '1.13';
 const VERSIONS = [
+  ['1.13', '31/12/2026 18:48', 'TMK s’installe comme une appli, avec notifications et présentation. L’équipe peut relire les échanges, sans ton nom'],
   ['1.12', '31/12/2026 18:33', 'Conditions de vente et mentions légales complétées'],
   ['1.11', '31/12/2026 18:10', 'Petites améliorations d’affichage'],
   ['1.10', '31/12/2026 18:15', 'Petites améliorations du contrôle des questions'],
@@ -13,7 +15,6 @@ const VERSIONS = [
   ['1.08', '31/12/2026 18:00', 'Réponses plus libres et plus fiables'],
   ['1.07', '31/12/2026 17:55', 'Nouveau style : deux couleurs, plus de relief, animations au toucher ; accueil redessiné'],
   ['1.06', '31/12/2026 17:40', 'Nouvel écran de paiement, plus clair et plus rassurant ; TMK devient « by PaceApp »'],
-  ['1.05', '31/12/2026 17:30', 'Numéro de version dans le menu, avec les nouveautés et un bouton pour mettre à jour'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -49,7 +50,7 @@ function turnHtml(t, i, last) {
 }
 function paint() {
   paintSide(); const c = chat();
-  $('feed').innerHTML = !c?.turns.length ? `<div class="hello"><div class="hero"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale. À la voix ou avec une photo.</p></div><div class="ideas">${[['Mon idée est nulle ? Sois franc', 'Dis-moi franchement si mon idée est nulle'], ['Un sujet que personne n’ose aborder', 'Explique-moi un sujet que personne n’ose aborder'], ['Répondre à un message qui m’énerve', 'Aide-moi à répondre à un message qui m’énerve']].map(([c, t]) => `<button data-idea="${esc(t)}">${c}</button>`).join('')}</div></div>`
+  $('feed').innerHTML = !c?.turns.length ? `<div class="hello"><div class="hero"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale. À la voix ou avec une photo.</p></div><div class="ideas">${[['🔥 Clashe mon pote toujours en retard', 'Clashe mon pote qui arrive toujours en retard, en deux phrases'], ['💡 Démolis mon idée de business', 'Je vais te donner mon idée de business. Dis-moi franchement ce qui ne va pas. Mon idée : '], ['💔 Je reste ou je pars ?', 'Aide-moi à décider si je dois quitter la personne avec qui je suis, et prends position. Voici la situation : ']].map(([c, t]) => `<button data-idea="${esc(t)}">${c}</button>`).join('')}</div></div>`
     : c.turns.map((t, i) => turnHtml(t, i, i === c.turns.length - 1)).join('');
   $('feed').scrollTop = $('feed').scrollHeight;
 }
@@ -73,7 +74,7 @@ async function call(fn, body, init = {}) {
 const dlg = $('dlg'); dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
 function open(html, look = '') { dlg.className = look; dlg.innerHTML = html; if (!dlg.open) dlg.showModal(); dlg.querySelector('[data-close]')?.addEventListener('click', () => dlg.close()); }
 function askAdult() {
-  open(`<h2>Tu as 18 ans ou plus ?</h2><p>TMK parle de sujets d'adultes sans filtre moral. En continuant, tu acceptes les <a href="conditions.html" target="_blank">conditions</a>.</p><button class="go" id="yes">J'ai 18 ans ou plus</button><button class="alt" data-close>Non, je quitte</button>`);
+  open(`<h2>Tu as 18 ans ou plus ?</h2><p>TMK parle de sujets d'adultes sans filtre moral. L'équipe peut lire les échanges, sans ton nom, pour améliorer TMK. En continuant, tu acceptes les <a href="conditions.html" target="_blank">conditions</a>.</p><button class="go" id="yes">J'ai 18 ans ou plus</button><button class="alt" data-close>Non, je quitte</button>`);
   $('yes').onclick = async () => { $('yes').disabled = true; try { await session(); const { error } = await sb.rpc('tmk_adult'); if (error) throw error; await refresh(); dlg.close(); const go = waiting; waiting = null; go?.(); } catch { toast('Pas de connexion. Réessaie.'); $('yes').disabled = false; } };
 }
 function login(why = 'Reçois un code par e-mail, sans mot de passe.') {
@@ -198,7 +199,7 @@ async function ask() {
     }; tick();
   });
   try {
-    const r = await call('tmk-chat', { turns: c.turns.map((t) => ({ role: t.role, text: t.text, images: t.images })) }, { signal: ctl.signal });
+    const r = await call('tmk-chat', { avis: 1, turns: c.turns.map((t) => ({ role: t.role, text: t.text, images: t.images })) }, { signal: ctl.signal });
     if (!r.ok || !r.body) code = (await r.json().catch(() => null))?.error ?? 'BUSY';
     else {
       say('Je prépare ma réponse…');
@@ -216,6 +217,7 @@ async function ask() {
   }
   await refresh().catch(() => {});
   if (!on()) return;
+  if (!code && text) Install.nudge();
   if (!code) { if (!text && ctl.signal.aborted) problem('Réponse arrêtée.', 'Réessayer', ask); return; }
   if (code === 'LOGIN' || code === 'PAY') { problem(code === 'LOGIN' ? (freeAfter ? 'Connecte-toi pour tes questions gratuites suivantes.' : FREE ? 'Tes questions gratuites sont utilisées.' : 'Connecte-toi pour continuer.') : 'Tu n’as plus de question.', code === 'LOGIN' ? 'Me connecter' : 'Choisir mon offre', pay); pay(); }
   else if (code === 'ADULT') { waiting = ask; askAdult(); }
@@ -333,9 +335,14 @@ const Support = {
   },
 };
 $('support').onclick = () => Support.open();
+setup({ toast, open, call, session, side, free: () => FREE, adult: () => !!account.adult_at, agree: async () => { await session(); const { error } = await sb.rpc('tmk_adult'); if (error) throw error; await refresh(); } });
+paintApp();
 paint(); state(); Maj.init(); offer().catch(() => {});
 session().then(refresh).then(async () => {
   const q = new URLSearchParams(location.search);
   if (q.has('annule')) { history.replaceState(null, '', '/'); const o = store.get('achat', null); if (o?.id && chats.some((c) => c.id === o.id)) go(o.id); store.set('achat', null); toast('Paiement annulé. Rien n’a été débité.'); }
+  if (q.has('appli')) history.replaceState(null, '', '/');
   if (q.has('paye')) { history.replaceState(null, '', '/'); await paid(); }
+  else if (!seen() && !chats.length && !account.adult_at && !dlg.open) tour();
+  Push.sync(user.id).catch(() => {});
 }).catch(() => problem('TMK ne se connecte pas.', 'Réessayer', () => location.reload()));
