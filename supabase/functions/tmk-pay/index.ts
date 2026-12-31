@@ -13,7 +13,7 @@ Deno.serve(async (req) => {
       mode: "payment", customer_email: user.email, client_reference_id: user.id, locale: "fr",
       line_items: [{ quantity: 1, price_data: { currency: "eur", unit_amount: PACK.cents, product_data: { name: `TMK : ${PACK.questions} questions` } } }],
       metadata: { app: "tmk", user_id: user.id, questions: String(PACK.questions) }, payment_intent_data: { metadata: { app: "tmk" }, statement_descriptor_suffix: "TMK" },
-      success_url: `${SITE}/?paye=1`, cancel_url: `${SITE}/`,
+      success_url: `${SITE}/?paye=1`, cancel_url: `${SITE}/?annule=1`,
     });
     return json({ url: session.url });
   } catch (e) { console.error("tmk pay", e instanceof Error ? e.name : ""); return json({ error: "STRIPE" }, 502); }

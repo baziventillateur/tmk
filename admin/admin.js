@@ -5,7 +5,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 const toast = (t) => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 3200); };
 const euro = (c) => (c / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: c % 100 ? 2 : 0 }), day = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: '2-digit' });
 const ago = (d) => { const m = Math.round((Date.now() - new Date(d)) / 6e4); return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : day(d); };
-let data = null, texts = null, all = false, allBuys = false, query = '', sort = 'last_at', open = null, draft = null;
+let data = null, texts = null, all = false, allBuys = false, query = '', sort = 'last_at', open = null, saved = {}; const draft = {};
 
 const kpi = (n, l) => `<div><b>${esc(n)}</b>${l}</div>`;
 function summary() {
@@ -28,35 +28,40 @@ function buys() {
   const list = allBuys ? data.achats : data.achats.slice(0, 5);
   return `<section><h2>Achats</h2>${list.map((a) => `<div class="buy"><span>${esc(a.email)}</span><b>${a.refunded ? `<s>${euro(a.amount_cents)}</s>` : euro(a.amount_cents)}</b><small>${a.questions} questions${a.refunded ? ', remboursé' : ''}</small><small>${day(a.created_at)}</small></div>`).join('') || '<p class="empty">Aucun achat pour le moment. Ils apparaîtront ici dès que Stripe sera branché.</p>'}${data.achats.length > 5 ? `<button class="more" id="allBuys">${allBuys ? 'Réduire' : `Tout voir (${data.achats.length})`}</button>` : ''}</section>`;
 }
-function promptBox() {
+const BOX = {
+  prompt: ["Consignes de l'IA", 'Le caractère de TMK : ton, longueur, sujets, humour.'],
+  criteres: ['Critères du contrôle', 'Lus avant chaque réponse. Ajoute ici ce qui doit passer, ou ce qui doit être bloqué en plus.'],
+};
+const origin = (k) => k === 'prompt' ? texts.origine : texts.criteres, current = (k) => saved[k]?.texte ?? origin(k);
+const lock = (k) => k === 'prompt' ? `<h3>Ajouté à la fin des consignes</h3><pre>${esc(texts.fixe)}</pre>` : `<h3>Lu avant tes critères</h3><pre>${esc(texts.socle)}</pre><h3>Lu après tes critères</h3><pre>${esc(texts.rappel)}</pre><h3>Messages de refus</h3><pre>${esc(Object.values(texts.refus).join('\n\n'))}</pre>`;
+function textBoxes() {
   if (!texts) return `<section><h2>Consignes de l'IA</h2><p class="empty">Consignes indisponibles. Touche « Actualiser ».</p></section>`;
-  const saved = data.consignes?.texte ?? texts.origine;
-  return `<section><h2>Consignes de l'IA</h2><p class="note">Le caractère de TMK : ton, longueur, sujets, humour. Enregistré, c'est actif dès la question suivante.${data.consignes ? ` Modifié le ${day(data.consignes.le)}.` : ''}</p>
-    <textarea id="prompt" maxlength="6000" aria-label="Consignes de l'IA">${esc(draft ?? saved)}</textarea>
-    <div class="acts" style="margin:8px 0 0"><button class="btn main" id="savePrompt" ${draft === null || draft === saved ? 'disabled' : ''}>Enregistrer</button><button class="btn" id="resetPrompt" ${saved === texts.origine && draft === null ? 'disabled' : ''}>Remettre le texte d'origine</button></div>
-    <details class="lock"><summary>🔒 Voir les limites fixes</summary><p class="note" style="margin-top:6px">Elles s'ajoutent toujours à tes consignes et ne se modifient pas ici : mineurs, modes d'emploi pour nuire, piratage, arnaques, porno, et l'aide aux personnes en danger.</p>
-    <h3>Contrôle de chaque question, avant la réponse</h3><pre>${esc(texts.controle)}</pre><h3>Ajouté à la fin des consignes</h3><pre>${esc(texts.fixe)}</pre><h3>Messages de refus</h3><pre>${esc(Object.values(texts.refus).join('\n\n'))}</pre></details></section>`;
+  return Object.entries(BOX).map(([k, [title, note]]) => `<section data-key="${k}"><h2>${title}</h2><p class="note">${note} Actif dès la question suivante.${saved[k] ? ` Modifié le ${day(saved[k].le)}.` : ''}</p>
+    <textarea class="long" maxlength="6000" aria-label="${title}">${esc(draft[k] ?? current(k))}</textarea>
+    <div class="acts" style="margin:8px 0 0"><button class="btn main" data-save>Enregistrer</button><button class="btn" data-reset>Remettre le texte d'origine</button></div>
+    <details class="lock"><summary>🔒 Voir la partie fixe</summary>${k === 'criteres' ? '<p class="note" style="margin-top:6px">Tes critères affinent les cas limites. Ils n’annulent pas les blocages sur les mineurs, les modes d’emploi pour nuire et le porno, ni l’aide aux personnes en danger.</p>' : ''}${lock(k)}</details></section>`).join('');
 }
 function paint() {
-  $('page').innerHTML = summary() + `<section><h2>Inscrits</h2><div class="tool"><input id="q" type="search" placeholder="Chercher un e-mail" aria-label="Chercher un e-mail" value="${esc(query)}"><select id="sort" aria-label="Trier">${[['last_at', 'Récents'], ['asked', 'Questions'], ['cents', 'Payé']].map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="users">${userRows()}</div></section>` + buys() + promptBox(); fit();
+  $('page').innerHTML = summary() + `<section><h2>Inscrits</h2><div class="tool"><input id="q" type="search" placeholder="Chercher un e-mail" aria-label="Chercher un e-mail" value="${esc(query)}"><select id="sort" aria-label="Trier">${[['last_at', 'Récents'], ['asked', 'Questions'], ['cents', 'Payé']].map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="users">${userRows()}</div></section>` + buys() + textBoxes(); sync();
 }
 const gate = (t, link = 'Ouvrir TMK et me connecter') => { $('page').innerHTML = `<section><h2>Accès réservé</h2><p class="note">${esc(t)}</p><a class="btn" style="display:inline-block;text-decoration:none;color:inherit" href="../">${link}</a></section>`; };
 async function load() {
   const { data: s } = await sb.auth.getSession();
   if (!s.session || s.session.user.is_anonymous) return gate('Connecte-toi d’abord sur TMK avec ton adresse d’administrateur, puis reviens ici.');
-  const [p, r] = await Promise.all([sb.rpc('tmk_panel'), fetch(`${SUPABASE_URL}/functions/v1/tmk-chat`, { method: 'POST', body: '{"admin":"textes"}', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s.session.access_token}`, 'Content-Type': 'application/json' } }).then((x) => x.ok ? x.json() : null).catch(() => null)]);
+  const [p, x, r] = await Promise.all([sb.rpc('tmk_panel'), sb.rpc('tmk_panel_texts'), fetch(`${SUPABASE_URL}/functions/v1/tmk-chat`, { method: 'POST', body: '{"admin":"textes"}', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s.session.access_token}`, 'Content-Type': 'application/json' } }).then((x) => x.ok ? x.json() : null).catch(() => null)]);
   if (p.error) { if (/FORBIDDEN/.test(p.error.message)) return gate('Ce compte n’est pas administrateur.'); if (data) return toast('Actualisation impossible. Vérifie ta connexion.'); return gate('Le panneau ne répond pas. Vérifie ta connexion, puis recharge la page.', 'Retour à TMK'); }
-  data = p.data; texts = r ?? texts; paint();
+  data = p.data; if (!x.error) saved = x.data; texts = r ?? texts; paint();
 }
 async function act(f, args, ok) { const { error } = await sb.rpc(f, args); if (error) { toast(/SELF/.test(error.message) ? 'Tu ne peux pas suspendre ton propre compte.' : 'Non enregistré. Réessaie.'); return false; } await load(); toast(ok); return true; }
 /** Premier appui : demande confirmation pendant 4 s. Second appui : vrai. */
 const sure = (b, ask) => { if (b.dataset.sure) return true; const was = b.textContent; b.dataset.sure = 1; b.textContent = ask; setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.sure; b.textContent = was; } }, 4000); return false; };
-const fit = () => { const t = $('prompt'); if (t && !CSS.supports('field-sizing', 'content')) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; } };
-addEventListener('beforeunload', (e) => { if (draft !== null && data && draft !== (data.consignes?.texte ?? texts?.origine)) e.preventDefault(); });
-const sync = () => { fit(); const saved = data.consignes?.texte ?? texts.origine; $('savePrompt').disabled = !draft?.trim() || draft === saved; $('resetPrompt').disabled = saved === texts.origine && (draft ?? saved) === saved; };
+const fit = (t) => { if (!CSS.supports('field-sizing', 'content')) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; } };
+const changed = (k) => draft[k] !== undefined && draft[k].trim() !== current(k);
+addEventListener('beforeunload', (e) => { if (texts && Object.keys(BOX).some(changed)) e.preventDefault(); });
+const sync = () => document.querySelectorAll('[data-key]').forEach((x) => { const k = x.dataset.key; fit(x.querySelector('textarea')); x.querySelector('[data-save]').disabled = !changed(k) || !draft[k].trim(); x.querySelector('[data-reset]').disabled = (draft[k] ?? current(k)) === origin(k) && !saved[k]; });
 
 $('reload').onclick = async () => { $('reload').disabled = true; await load().catch(() => toast('Actualisation impossible.')); $('reload').disabled = false; };
-$('page').addEventListener('input', (e) => { if (e.target.id === 'q') { query = e.target.value; $('users').innerHTML = userRows(); } if (e.target.id === 'sort') { sort = e.target.value; $('users').innerHTML = userRows(); } if (e.target.id === 'prompt') { draft = e.target.value; sync(); } });
+$('page').addEventListener('input', (e) => { if (e.target.id === 'q') { query = e.target.value; $('users').innerHTML = userRows(); } if (e.target.id === 'sort') { sort = e.target.value; $('users').innerHTML = userRows(); } const k = e.target.closest('[data-key]')?.dataset.key; if (k) { draft[k] = e.target.value; sync(); } });
 $('page').addEventListener('toggle', (e) => { const u = e.target.dataset?.user; if (u) open = e.target.open ? u : open === u ? null : open; }, true);
 $('page').addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return; const id = b.closest('[data-user]')?.dataset.user;
@@ -67,7 +72,13 @@ $('page').addEventListener('click', async (e) => {
     // Suspendre demande un second appui ; rétablir est immédiat.
     if (b.dataset.block === 'true' && !sure(b, 'Confirmer la suspension')) return;
     b.disabled = true; await act('tmk_panel_account', { p_user: id, p_blocked: b.dataset.block === 'true' }, b.dataset.block === 'true' ? 'Compte suspendu.' : 'Compte rétabli.'); b.disabled = false;
-  } else if (b.id === 'savePrompt') { const t = draft; b.disabled = true; draft = null; if (!await act('tmk_panel_prompt', { p_text: t.trim() === texts.origine ? '' : t }, 'Consignes enregistrées.')) { draft = t; sync(); } }
-  else if (b.id === 'resetPrompt') { if ((data.consignes?.texte ?? texts.origine) === texts.origine) { draft = null; $('prompt').value = texts.origine; sync(); } else { draft = texts.origine; $('prompt').value = draft; sync(); toast('Texte d’origine remis. Touche « Enregistrer » pour l’appliquer.'); } }
+  } else if ('save' in b.dataset || 'reset' in b.dataset) {
+    const box = b.closest('[data-key]'), k = box.dataset.key, reset = 'reset' in b.dataset;
+    // Remise à zéro : si un texte est enregistré, elle le remplace vraiment (second appui).
+    if (reset && saved[k] && !sure(b, 'Confirmer la remise à zéro')) return;
+    const text = reset ? origin(k) : draft[k].trim(), before = draft[k]; delete draft[k];
+    if (reset && !saved[k]) { box.querySelector('textarea').value = text; sync(); return; }
+    b.disabled = true; if (!await act('tmk_panel_text', { p_key: k, p_text: text === origin(k) ? '' : text }, reset ? 'Texte d’origine remis.' : 'Enregistré.')) { if (before !== undefined) draft[k] = before; sync(); }
+  }
 });
 load().catch(() => gate('Le panneau ne répond pas. Vérifie ta connexion, puis recharge la page.', 'Retour à TMK'));

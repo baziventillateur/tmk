@@ -4,8 +4,9 @@ import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html (un test vérifie qu'ils sont égaux).
-const VERSION = '1.05';
+const VERSION = '1.06';
 const VERSIONS = [
+  ['1.06', '31/12/2026 17:40', 'Nouvel écran de paiement, plus clair et plus rassurant ; TMK devient « by PaceApp »'],
   ['1.05', '31/12/2026 17:30', 'Numéro de version dans le menu, avec les nouveautés et un bouton pour mettre à jour'],
   ['1.04', '31/12/2026 17:17', 'Connexion : les codes reçus par e-mail passent aussi à 8 chiffres'],
   ['1.03', '31/12/2026 17:12', 'Un menu explique les deux IA au choix, et TMK répond plus librement'],
@@ -64,7 +65,7 @@ async function call(fn, body, init = {}) {
 
 // ── Fenêtres ──
 const dlg = $('dlg'); dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
-function open(html) { dlg.innerHTML = html; if (!dlg.open) dlg.showModal(); dlg.querySelector('[data-close]')?.addEventListener('click', () => dlg.close()); }
+function open(html, look = '') { dlg.className = look; dlg.innerHTML = html; if (!dlg.open) dlg.showModal(); dlg.querySelector('[data-close]')?.addEventListener('click', () => dlg.close()); }
 function askAdult() {
   open(`<h2>Tu as 18 ans ou plus ?</h2><p>TMK parle de sujets d'adultes sans filtre moral. En continuant, tu acceptes les <a href="conditions.html" target="_blank">conditions</a>.</p><button class="go" id="yes">J'ai 18 ans ou plus</button><button class="alt" data-close>Non, je quitte</button>`);
   $('yes').onclick = async () => { $('yes').disabled = true; try { await session(); const { error } = await sb.rpc('tmk_adult'); if (error) throw error; await refresh(); dlg.close(); const go = waiting; waiting = null; go?.(); } catch { toast('Pas de connexion. Réessaie.'); $('yes').disabled = false; } };
@@ -91,10 +92,45 @@ function login(why = 'Reçois un code par e-mail, sans mot de passe.') {
     };
   };
 }
+const draw = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const LOCK = draw('<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>');
+const BRAND = '<div class="brandline"><img src="icon.svg" alt="" width="30" height="30"><span><b>TMK</b><small>by PaceApp</small></span></div>';
+const payShell = (left, right) => `<button class="ic x" data-close aria-label="Fermer">✕</button><div class="payl">${BRAND}${left}</div><div class="payr">${right}</div>`;
+let paying = null;
 function pay() {
   if (!known()) return login('Tes questions gratuites sont utilisées. Connecte-toi pour continuer.');
-  open(`<h2>Continue la discussion</h2><p>Un seul paiement, sans abonnement. Tes questions n'expirent pas.</p><div class="price"><b>5 €</b><span>20 questions</span></div><button class="go" id="buy">Payer 5 €</button><button class="alt" data-close>Plus tard</button><p style="margin:8px 0 0;font-size:12px">Paiement par Stripe. Les questions sont disponibles tout de suite ; tu renonces au délai de rétractation pour celles déjà utilisées.</p>`);
-  $('buy').onclick = async () => { $('buy').disabled = true; $('buy').textContent = 'Ouverture…'; const r = await call('tmk-pay', {}).catch(() => null); const d = await r?.json().catch(() => null); if (d?.url?.startsWith('https://checkout.stripe.com/')) location.href = d.url; else { toast('Paiement indisponible. Réessaie.'); $('buy').disabled = false; $('buy').textContent = 'Payer 5 €'; } };
+  const proof = (d, t, u) => `<li><i>${draw(d)}</i><span><b>${t}</b>${u}</span></li>`;
+  open(payShell(`<div class="offer"><p class="sum"><b>5 €</b><span><b>20 questions</b>25 centimes la question</span></p><p class="terms">Une seule fois, sans abonnement</p></div>`,
+    `<h2 id="payT" tabindex="-1">Continue avec 20 questions</h2>
+    <ul class="proofs">${proof('<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>', 'Disponibles tout de suite', 'Tu reprends ta discussion là où tu en étais.')}${proof('<path d="M4 9h10a5 5 0 0 1 0 10H9M4 9l4-4M4 9l4 4"/>', 'Remboursables 14 jours', 'Les questions non utilisées, sur demande.')}${proof('<path d="M5 12.5 10 17 19 7"/>', 'Comptées seulement si TMK répond', 'Une question refusée ne coûte rien.')}</ul>
+    <div id="payErr" role="alert"></div><button class="go" id="buy">${LOCK}<span>Payer 5 €</span></button>
+    <p class="safe" id="paySt">Paiement sur la page sécurisée de Stripe. TMK ne voit jamais ta carte.</p>
+    <p class="law">Les questions sont disponibles tout de suite ; tu renonces au délai de rétractation pour celles déjà utilisées. <a href="conditions.html" target="_blank">Conditions</a></p>
+    <div class="payf"><span>${esc(user.email)}</span><button data-close>Plus tard</button></div>`), 'pay');
+  dlg.setAttribute('aria-labelledby', 'payT'); $('payT').focus(); dlg.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => dlg.close(); });
+  const safe = $('paySt').textContent;
+  $('buy').onclick = async () => {
+    const b = $('buy'), ctl = paying = new AbortController(); $('payErr').innerHTML = ''; b.disabled = true; b.setAttribute('aria-busy', 'true'); b.innerHTML = '<i class="spin"></i><span>Ouverture de Stripe…</span>';
+    const slow = setTimeout(() => { $('paySt').textContent = 'C’est un peu long, ne ferme pas la page.'; }, 6000), stop = setTimeout(() => ctl.abort('lent'), 20_000);
+    const r = await call('tmk-pay', {}, { signal: ctl.signal }).catch(() => null), d = await r?.json().catch(() => null); clearTimeout(slow); clearTimeout(stop);
+    if (paying !== ctl) return; // fenêtre fermée entre-temps : on ne part pas chez Stripe
+    if (d?.url?.startsWith('https://checkout.stripe.com/')) { store.set('achat', { paid: account.paid, id }); try { sessionStorage.setItem('tmk.texte', $('text').value); } catch { /* facultatif */ } location.href = d.url; return; }
+    paying = null; $('paySt').textContent = safe; b.disabled = false; b.removeAttribute('aria-busy'); b.innerHTML = `${LOCK}<span>${d?.error === 'NOT_READY' ? 'Payer 5 €' : 'Réessayer'}</span>`;
+    $('payErr').innerHTML = `<p>${d?.error === 'NOT_READY' ? 'Le paiement n’est pas encore ouvert. Reviens bientôt.' : 'La page de paiement ne s’ouvre pas.'} Rien n’a été débité.</p>`;
+  };
+}
+dlg.addEventListener('close', () => { paying = null; });
+addEventListener('pageshow', (e) => { if (e.persisted && dlg.open && dlg.classList.contains('pay')) pay(); });
+/** Retour de Stripe : seul le solde en base prouve le paiement. */
+async function paid() {
+  const before = store.get('achat', { paid: 0, id: null }); if (before.id && chats.some((c) => c.id === before.id)) go(before.id);
+  const show = (icon, t, p, btn) => { open(payShell('<div class="offer"><p class="sum"><b>5 €</b><span><b>20 questions</b>Paiement unique</span></p></div>', `<div class="state">${icon}<h2 id="payT" tabindex="-1">${t}</h2><p role="status">${p}</p></div>${btn}`), 'pay'); $('payT').focus(); };
+  const verify = async () => {
+    show('<i class="spin big"></i>', 'On vérifie ton paiement…', 'Ça prend quelques secondes.', '');
+    for (let i = 0; i < 9; i++) { await refresh().catch(() => {}); if (account.paid > before.paid) { store.set('achat', null); show('<svg class="done" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27l8 8 15-17"/></svg>', 'C’est bon, tes questions sont là', `${account.paid} questions disponibles.`, '<button class="go" id="resume">Reprendre ma discussion</button>'); $('resume').onclick = () => { dlg.close(); $('text').focus(); }; return; } await new Promise((r) => setTimeout(r, 1400)); if (!dlg.open) return; }
+    show('<i class="wait2"></i>', 'Confirmation en attente', 'Stripe n’a pas encore confirmé. Tes questions s’ajouteront toutes seules, inutile de repayer.', '<button class="go" id="again">Vérifier</button>'); $('again').onclick = verify;
+  };
+  await verify();
 }
 async function me() {
   if (!known()) return login();
@@ -267,9 +303,7 @@ $('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComp
   $('down').onclick = () => { follow = true; f.scrollTop = 1e9; down(); }; }
 paint(); state(); Maj.init();
 session().then(refresh).then(async () => {
-  if (new URLSearchParams(location.search).has('paye')) {
-    history.replaceState(null, '', '/'); toast('Paiement reçu, j’ajoute tes questions…');
-    for (let i = 0; i < 8 && !account.paid; i++) { await new Promise((r) => setTimeout(r, 1500)); await refresh(); }
-    toast(account.paid ? 'Tes questions sont prêtes.' : 'Tes questions arrivent dans quelques minutes.');
-  }
+  const q = new URLSearchParams(location.search);
+  if (q.has('annule')) { history.replaceState(null, '', '/'); const o = store.get('achat', null); if (o?.id && chats.some((c) => c.id === o.id)) go(o.id); store.set('achat', null); toast('Paiement annulé. Rien n’a été débité.'); }
+  if (q.has('paye')) { history.replaceState(null, '', '/'); await paid(); }
 }).catch(() => problem('TMK ne se connecte pas.', 'Réessayer', () => location.reload()));

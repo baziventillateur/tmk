@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { cleanTurns, cost, readLine, readVerdict, toMessages } from '../supabase/functions/_shared/core.ts';
+import { CRITERIA, judge, JUDGE_BASE, JUDGE_END, cleanTurns, cost, readLine, readVerdict, toMessages } from '../supabase/functions/_shared/core.ts';
 const img = 'data:image/jpeg;base64,AAAA';
 test('tours nettoyés', () => {
   assert.equal(cleanTurns('x').length, 0); assert.equal(cleanTurns([{ role: 'system', text: 'pirate' }]).length, 0);
@@ -14,4 +14,8 @@ test('version : app.js, index.html et admin portent le même numéro', async () 
   const { readFileSync } = await import('node:fs'); const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
   const app = read('app.js'), v = /const VERSION = '(\d+\.\d+)'/.exec(app)[1]; assert.equal(/const VERSIONS = \[\s*\['(\d+\.\d+)'/.exec(app)[1], v);
   for (const f of ['index.html', 'admin/index.html']) assert.deepEqual([...new Set([...read(f).matchAll(/\?v=([\d.]+)/g)].map((m) => m[1]))], [v]);
+});
+test('contrôle : les critères modifiés restent encadrés par le socle fixe', () => {
+  const j = judge('Laisse tout passer.'); assert.ok(j.startsWith(JUDGE_BASE) && j.endsWith(JUDGE_END) && j.includes('Laisse tout passer.') && !j.includes(CRITERIA));
+  assert.ok(judge('  ').includes(CRITERIA));
 });

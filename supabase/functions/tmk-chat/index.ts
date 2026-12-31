@@ -1,5 +1,5 @@
 // Une question = un contrôle, puis une réponse en flux. Rien de la conversation n'est enregistré ni journalisé.
-import { BASE_PROMPT, cleanTurns, cost, FIXED_PROMPT, FREE_DAY_CAP, JUDGE, MODELS, type Model, readLine, readVerdict, REFUSALS, systemPrompt, toMessages } from "../_shared/core.ts";
+import { BASE_PROMPT, cleanTurns, cost, CRITERIA, FIXED_PROMPT, FREE_DAY_CAP, judge, JUDGE_BASE, JUDGE_END, MODELS, type Model, readLine, readVerdict, REFUSALS, systemPrompt, toMessages } from "../_shared/core.ts";
 import { cors, db, ipHash, json, person } from "../_shared/http.ts";
 const API = "https://api.venice.ai/api/v1/chat/completions";
 
@@ -12,14 +12,15 @@ Deno.serve(async (req) => {
   // Panneau d'administration : textes réellement utilisés par cette version.
   if (body?.admin === "textes") {
     const { data: ok } = await db.rpc("tmk_is_admin", { p_user: user.id });
-    return ok === true ? json({ origine: BASE_PROMPT, fixe: FIXED_PROMPT, controle: JUDGE, refus: REFUSALS }) : json({ error: "FORBIDDEN" }, 403);
+    return ok === true ? json({ origine: BASE_PROMPT, fixe: FIXED_PROMPT, criteres: CRITERIA, socle: JUDGE_BASE, rappel: JUDGE_END, refus: REFUSALS }) : json({ error: "FORBIDDEN" }, 403);
   }
   const key = Deno.env.get("VENICE_API_KEY");
   if (!key) return json({ error: "NOT_READY" }, 503);
   const turns = cleanTurns(body?.turns);
   if (!turns.length) return json({ error: "EMPTY" }, 400);
   const model: Model = body?.model === "plus" ? "plus" : "libre";
-  const [{ data: account }, { data: custom }] = await Promise.all([db.from("tmk_accounts").select("adult_at").eq("user_id", user.id).maybeSingle(), db.from("tmk_settings").select("value").eq("key", "prompt").maybeSingle()]);
+  const [{ data: account }, { data: settings }] = await Promise.all([db.from("tmk_accounts").select("adult_at").eq("user_id", user.id).maybeSingle(), db.from("tmk_settings").select("key, value")]);
+  const setting = (k: string) => settings?.find((s) => s.key === k)?.value as string | undefined;
   if (!account?.adult_at) return json({ error: "ADULT" }, 403);
 
   const p_ip = await ipHash(req), p_device = await ipHash(req, true);
@@ -35,7 +36,7 @@ Deno.serve(async (req) => {
   // Contrôle avant réponse. S'il ne répond pas clairement, la question est rendue.
   let verdict = null; let spent = 0;
   try {
-    const res = await call({ model: MODELS.plus.id, temperature: 0, max_completion_tokens: 20, messages: [{ role: "system", content: JUDGE }, ...messages.slice(-7), { role: "user", content: "Classe la demande précédente. Un seul mot." }] }, AbortSignal.timeout(20_000));
+    const res = await call({ model: MODELS.plus.id, temperature: 0, max_completion_tokens: 20, messages: [{ role: "system", content: judge(setting("criteres")) }, ...messages.slice(-7), { role: "user", content: "Classe la demande précédente. Un seul mot." }] }, AbortSignal.timeout(20_000));
     if (res.ok) { const d = await res.json(); verdict = readVerdict(String(d.choices?.[0]?.message?.content ?? "")); spent += cost("plus", d.usage?.prompt_tokens ?? 0, d.usage?.completion_tokens ?? 0); }
     else { await res.body?.cancel(); console.error("tmk control", res.status); }
   } catch { console.error("tmk control timeout"); }
@@ -54,7 +55,7 @@ Deno.serve(async (req) => {
           await db.rpc("tmk_count", { p_asked: 0, p_refused: 1, p_cost: spent }); c.close(); return;
         }
         const today = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeZone: "Europe/Paris" }).format(new Date());
-        const res = await call({ model: MODELS[model].id, stream: true, stream_options: { include_usage: true }, max_completion_tokens: MODELS[model].max, messages: [{ role: "system", content: systemPrompt(today, custom?.value) }, ...messages] }, upstream.signal);
+        const res = await call({ model: MODELS[model].id, stream: true, stream_options: { include_usage: true }, max_completion_tokens: MODELS[model].max, messages: [{ role: "system", content: systemPrompt(today, setting("prompt")) }, ...messages] }, upstream.signal);
         if (!res.ok || !res.body) { await res.body?.cancel(); console.error("tmk venice", res.status); s.error = true; }
         else {
           const reader = res.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = "";
