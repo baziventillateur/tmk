@@ -37,8 +37,8 @@ test('offres : mêmes prix affichés et facturés, tarif dégressif, offre incon
 });
 test('règles modifiées : les limites restent en dernier', () => { const p = SP('jeudi', 'Sois drôle.', 'Tutoie.'); assert.ok(p.includes('Tutoie.') && !p.includes(RULES) && p.endsWith(FP)); });
 test('textes fixes réécrits : le verrou reste', () => {
-  const p = systemPrompt('jour', 'moi', null, 'Mes règles.'); assert.ok(p.includes('Mes règles.') && p.endsWith(LOCK_PROMPT) && !p.includes(FIXED_PROMPT)); assert.ok(systemPrompt('jour').endsWith(FIXED_PROMPT));
-  const j = judge('c', 'Mon socle', 'Mon rappel'); assert.ok(j.startsWith('Mon socle') && j.includes('Mon rappel') && j.endsWith(FORMAT) && !j.includes(JUDGE_BASE)); assert.ok(LOCK.endsWith(FORMAT));
+  const p = systemPrompt('jour', 'moi', null, 'Mes règles.'); assert.ok(p.includes('Mes règles.') && p.endsWith(LOCK_PROMPT)); assert.ok(systemPrompt('jour').endsWith(FIXED_PROMPT));
+  const j = judge('c', 'Mon socle', 'Mon rappel'); assert.ok(j.startsWith('Mon socle') && j.includes('Mon rappel') && j.endsWith(FORMAT) && !j.includes(JUDGE_BASE)); assert.ok(/MINEUR, AIDE, DANGER ou OK\.$/.test(LOCK) && /3114/.test(LOCK_PROMPT));
   assert.equal(strictest('ok', 'mineur'), 'mineur'); assert.equal(strictest('danger', 'ok'), 'danger'); assert.equal(strictest('ok', null), null); assert.equal(strictest(null, 'ok'), null); assert.equal(strictest('ok', 'ok'), 'ok');
 });
 test('journal : e-mails et longs numéros masqués, le reste intact', () => {

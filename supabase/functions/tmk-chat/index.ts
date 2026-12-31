@@ -50,9 +50,8 @@ Deno.serve(async (req) => {
     }
     return null;
   };
-  // Socle ou rappel réécrit dans le panneau : le verrou contrôle aussi, en même temps.
-  const rewritten = !!(setting("socle") || setting("rappel"));
-  const [main, lock] = await Promise.all([control(judge(setting("criteres"), setting("socle"), setting("rappel"))), rewritten ? control(LOCK) : "ok" as const]);
+  // Le verrou contrôle chaque question, en même temps que les textes du panneau.
+  const [main, lock] = await Promise.all([control(judge(setting("criteres"), setting("socle"), setting("rappel"))), control(LOCK)]);
   const verdict = strictest(main, lock);
   if (!verdict) { await giveBack(); if (spent) await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 0, p_cost: spent, p_free: kind === "free" }); return json({ error: "BUSY" }, 503); }
 
