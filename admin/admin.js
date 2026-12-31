@@ -1,0 +1,73 @@
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/+esm';
+import { SUPABASE_URL, SUPABASE_KEY } from '../config.js';
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY), $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const toast = (t) => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 3200); };
+const euro = (c) => (c / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: c % 100 ? 2 : 0 }), day = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: '2-digit' });
+const ago = (d) => { const m = Math.round((Date.now() - new Date(d)) / 6e4); return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : day(d); };
+let data = null, texts = null, all = false, allBuys = false, query = '', sort = 'last_at', open = null, draft = null;
+
+const kpi = (n, l) => `<div><b>${esc(n)}</b>${l}</div>`;
+function summary() {
+  const now = new Date(), iso = (d) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  const days = [...Array(30)].map((_, i) => { const d = new Date(now - (29 - i) * 864e5), k = iso(d); return { k, d, ...(data.jours.find((j) => j.day === k) ?? { asked: 0, refused: 0, cost_micros: 0 }) }; });
+  const sum = (f) => days.reduce((n, j) => n + j[f], 0), top = Math.max(1, ...days.map((j) => j.asked)), t = days[29];
+  return `<section><h2>En bref</h2><div class="kpi">${kpi(data.visiteurs, 'visiteurs')}${kpi(data.inscrits, 'inscrits')}${kpi(data.acheteurs, 'ont payé')}${kpi(euro(data.ventes_cents), 'encaissés')}${kpi(t.asked, "questions aujourd'hui")}${kpi((sum('cost_micros') / 1e6).toFixed(2).replace('.', ',') + ' $', 'coût IA, 30 jours')}</div>
+    <div class="bars" role="img" aria-label="${sum('asked')} questions en 30 jours, ${t.asked} aujourd'hui">${days.map((j, i) => `<i class="${i === 29 ? 'last' : ''}" style="height:${Math.round(j.asked / top * 100)}%" title="${day(j.d)} : ${j.asked}"></i>`).join('')}</div><div class="axis"><span>${day(days[0].d)}</span><span>30 jours : ${sum('asked')} questions, ${sum('refused')} refus</span><span>aujourd'hui</span></div></section>`;
+}
+const left = (c) => c.restantes + (c.restantes ? 0 : Math.max(0, 3 - c.free_used));
+function userRows() {
+  const list = data.comptes.filter((c) => c.email.toLowerCase().includes(query.trim().toLowerCase())).sort((a, b) => sort === 'last_at' ? b.last_at.localeCompare(a.last_at) : b[sort] - a[sort]);
+  const shown = all || query ? list : list.slice(0, 5);
+  return (shown.map((c) => `<details class="user" data-user="${esc(c.id)}" ${open === c.id ? 'open' : ''}><summary><span>${esc(c.email)}</span><b>${euro(c.cents)}</b><small>${c.asked} posée${c.asked > 1 ? 's' : ''}, ${left(c)} restante${left(c) > 1 ? 's' : ''}</small><small class="${c.blocked ? 'off' : ''}">${c.blocked ? 'Suspendu' : ago(c.last_at)}</small></summary>
+    <div class="facts"><span>Inscrit le <b>${day(c.created_at)}</b></span><span>Gratuites <b>${Math.min(3, c.free_used)}/3</b></span><span>Achetées <b>${c.achetees}</b></span><span>Offertes <b>${c.gifted}</b></span></div>
+    <div class="acts"><button class="btn" data-gift="5">Offrir 5 questions</button><button class="btn" data-gift="20">Offrir 20 questions</button><button class="btn bad" data-block="${!c.blocked}">${c.blocked ? 'Rétablir le compte' : 'Suspendre le compte'}</button></div></details>`).join('')
+    || `<p class="empty">${query ? 'Aucun inscrit avec cette adresse.' : 'Aucun inscrit pour le moment.'}</p>`) + (!query && list.length > 5 ? `<button class="more" id="allUsers">${all ? 'Réduire' : `Tout voir (${list.length})`}</button>` : '');
+}
+function buys() {
+  const list = allBuys ? data.achats : data.achats.slice(0, 5);
+  return `<section><h2>Achats</h2>${list.map((a) => `<div class="buy"><span>${esc(a.email)}</span><b>${a.refunded ? `<s>${euro(a.amount_cents)}</s>` : euro(a.amount_cents)}</b><small>${a.questions} questions${a.refunded ? ', remboursé' : ''}</small><small>${day(a.created_at)}</small></div>`).join('') || '<p class="empty">Aucun achat pour le moment. Ils apparaîtront ici dès que Stripe sera branché.</p>'}${data.achats.length > 5 ? `<button class="more" id="allBuys">${allBuys ? 'Réduire' : `Tout voir (${data.achats.length})`}</button>` : ''}</section>`;
+}
+function promptBox() {
+  if (!texts) return `<section><h2>Consignes de l'IA</h2><p class="empty">Consignes indisponibles. Touche « Actualiser ».</p></section>`;
+  const saved = data.consignes?.texte ?? texts.origine;
+  return `<section><h2>Consignes de l'IA</h2><p class="note">Le caractère de TMK : ton, longueur, sujets, humour. Enregistré, c'est actif dès la question suivante.${data.consignes ? ` Modifié le ${day(data.consignes.le)}.` : ''}</p>
+    <textarea id="prompt" maxlength="6000" aria-label="Consignes de l'IA">${esc(draft ?? saved)}</textarea>
+    <div class="acts" style="margin:8px 0 0"><button class="btn main" id="savePrompt" ${draft === null || draft === saved ? 'disabled' : ''}>Enregistrer</button><button class="btn" id="resetPrompt" ${saved === texts.origine && draft === null ? 'disabled' : ''}>Remettre le texte d'origine</button></div>
+    <details class="lock"><summary>🔒 Voir les limites fixes</summary><p class="note" style="margin-top:6px">Elles s'ajoutent toujours à tes consignes et ne se modifient pas ici : mineurs, modes d'emploi pour nuire, piratage, arnaques, porno, et l'aide aux personnes en danger.</p>
+    <h3>Contrôle de chaque question, avant la réponse</h3><pre>${esc(texts.controle)}</pre><h3>Ajouté à la fin des consignes</h3><pre>${esc(texts.fixe)}</pre><h3>Messages de refus</h3><pre>${esc(Object.values(texts.refus).join('\n\n'))}</pre></details></section>`;
+}
+function paint() {
+  $('page').innerHTML = summary() + `<section><h2>Inscrits</h2><div class="tool"><input id="q" type="search" placeholder="Chercher un e-mail" aria-label="Chercher un e-mail" value="${esc(query)}"><select id="sort" aria-label="Trier">${[['last_at', 'Récents'], ['asked', 'Questions'], ['cents', 'Payé']].map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="users">${userRows()}</div></section>` + buys() + promptBox(); fit();
+}
+const gate = (t, link = 'Ouvrir TMK et me connecter') => { $('page').innerHTML = `<section><h2>Accès réservé</h2><p class="note">${esc(t)}</p><a class="btn" style="display:inline-block;text-decoration:none;color:inherit" href="../">${link}</a></section>`; };
+async function load() {
+  const { data: s } = await sb.auth.getSession();
+  if (!s.session || s.session.user.is_anonymous) return gate('Connecte-toi d’abord sur TMK avec ton adresse d’administrateur, puis reviens ici.');
+  const [p, r] = await Promise.all([sb.rpc('tmk_panel'), fetch(`${SUPABASE_URL}/functions/v1/tmk-chat`, { method: 'POST', body: '{"admin":"textes"}', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s.session.access_token}`, 'Content-Type': 'application/json' } }).then((x) => x.ok ? x.json() : null).catch(() => null)]);
+  if (p.error) { if (/FORBIDDEN/.test(p.error.message)) return gate('Ce compte n’est pas administrateur.'); if (data) return toast('Actualisation impossible. Vérifie ta connexion.'); return gate('Le panneau ne répond pas. Vérifie ta connexion, puis recharge la page.', 'Retour à TMK'); }
+  data = p.data; texts = r ?? texts; paint();
+}
+async function act(f, args, ok) { const { error } = await sb.rpc(f, args); if (error) { toast(/SELF/.test(error.message) ? 'Tu ne peux pas suspendre ton propre compte.' : 'Non enregistré. Réessaie.'); return false; } await load(); toast(ok); return true; }
+/** Premier appui : demande confirmation pendant 4 s. Second appui : vrai. */
+const sure = (b, ask) => { if (b.dataset.sure) return true; const was = b.textContent; b.dataset.sure = 1; b.textContent = ask; setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.sure; b.textContent = was; } }, 4000); return false; };
+const fit = () => { const t = $('prompt'); if (t && !CSS.supports('field-sizing', 'content')) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; } };
+addEventListener('beforeunload', (e) => { if (draft !== null && data && draft !== (data.consignes?.texte ?? texts?.origine)) e.preventDefault(); });
+const sync = () => { fit(); const saved = data.consignes?.texte ?? texts.origine; $('savePrompt').disabled = !draft?.trim() || draft === saved; $('resetPrompt').disabled = saved === texts.origine && (draft ?? saved) === saved; };
+
+$('reload').onclick = async () => { $('reload').disabled = true; await load().catch(() => toast('Actualisation impossible.')); $('reload').disabled = false; };
+$('page').addEventListener('input', (e) => { if (e.target.id === 'q') { query = e.target.value; $('users').innerHTML = userRows(); } if (e.target.id === 'sort') { sort = e.target.value; $('users').innerHTML = userRows(); } if (e.target.id === 'prompt') { draft = e.target.value; sync(); } });
+$('page').addEventListener('toggle', (e) => { const u = e.target.dataset?.user; if (u) open = e.target.open ? u : open === u ? null : open; }, true);
+$('page').addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return; const id = b.closest('[data-user]')?.dataset.user;
+  if (b.id === 'allUsers') { all = !all; $('users').innerHTML = userRows(); }
+  else if (b.id === 'allBuys') { allBuys = !allBuys; paint(); }
+  else if (b.dataset.gift) { if (!sure(b, `Confirmer : +${b.dataset.gift}`)) return; b.disabled = true; await act('tmk_panel_account', { p_user: id, p_gift: Number(b.dataset.gift) }, `${b.dataset.gift} questions offertes.`); b.disabled = false; }
+  else if (b.dataset.block) {
+    // Suspendre demande un second appui ; rétablir est immédiat.
+    if (b.dataset.block === 'true' && !sure(b, 'Confirmer la suspension')) return;
+    b.disabled = true; await act('tmk_panel_account', { p_user: id, p_blocked: b.dataset.block === 'true' }, b.dataset.block === 'true' ? 'Compte suspendu.' : 'Compte rétabli.'); b.disabled = false;
+  } else if (b.id === 'savePrompt') { const t = draft; b.disabled = true; draft = null; if (!await act('tmk_panel_prompt', { p_text: t.trim() === texts.origine ? '' : t }, 'Consignes enregistrées.')) { draft = t; sync(); } }
+  else if (b.id === 'resetPrompt') { if ((data.consignes?.texte ?? texts.origine) === texts.origine) { draft = null; $('prompt').value = texts.origine; sync(); } else { draft = texts.origine; $('prompt').value = draft; sync(); toast('Texte d’origine remis. Touche « Enregistrer » pour l’appliquer.'); } }
+});
+load().catch(() => gate('Le panneau ne répond pas. Vérifie ta connexion, puis recharge la page.', 'Retour à TMK'));

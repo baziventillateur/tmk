@@ -89,16 +89,8 @@ function pay() {
 }
 async function me() {
   if (!known()) return login();
-  open(`<h2>Mon compte</h2><p>${esc(user.email)}<br>${account.paid ? `${account.paid} questions disponibles` : 'Aucune question payée'}</p><button class="go" id="more">Ajouter 20 questions</button>${user.email.toLowerCase() === ADMIN ? '<button class="alt" id="adm">Tableau de bord</button>' : ''}<button class="alt" id="out">Se déconnecter</button><button class="alt" data-close>Fermer</button>`);
+  open(`<h2>Mon compte</h2><p>${esc(user.email)}<br>${account.paid ? `${account.paid} questions disponibles` : 'Aucune question payée'}</p><button class="go" id="more">Ajouter 20 questions</button>${user.email.toLowerCase() === ADMIN ? '<a class="alt" id="adm" href="admin/">Panneau admin</a>' : ''}<button class="alt" id="out">Se déconnecter</button><button class="alt" data-close>Fermer</button>`);
   $('more').onclick = pay; $('out').onclick = async () => { await sb.auth.signOut(); location.reload(); };
-  if ($('adm')) $('adm').onclick = admin;
-}
-async function admin(_, all = false) {
-  const { data: d, error } = await sb.rpc('tmk_admin'); if (error) return toast('Tableau de bord indisponible.');
-  const today = d.jours[0], spent = d.jours.reduce((n, j) => n + j.cost_micros, 0) / 1e6; const rows = all ? d.comptes : d.comptes.slice(0, 5);
-  const box = (n, l) => `<div><b>${esc(n)}</b>${l}</div>`;
-  open(`<h2>Tableau de bord</h2><div class="kpi">${box(d.visiteurs, 'visiteurs')}${box(d.inscrits, 'inscrits')}${box(d.clients, 'clients')}${box((d.ventes_cents / 100).toFixed(2).replace('.', ',') + ' €', 'ventes')}${box(today?.asked ?? 0, 'questions, dernier jour actif')}${box(spent.toFixed(2).replace('.', ',') + ' $', 'coût IA, 30 jours')}</div>${rows.map((c) => `<div class="line"><span>${esc(c.email)}</span><span>${c.asked} posées</span><span>${c.paid} restantes</span></div>`).join('')}${d.comptes.length > rows.length ? '<button class="alt" id="allRows">Tout voir</button>' : ''}<button class="alt" data-close>Fermer</button>`);
-  if ($('allRows')) $('allRows').onclick = () => admin(null, true);
 }
 
 // ── Question ──
@@ -169,7 +161,7 @@ async function ask() {
   if (!code) { if (!text && ctl.signal.aborted) problem('Réponse arrêtée.', 'Réessayer', ask); return; }
   if (code === 'LOGIN' || code === 'PAY') { problem(code === 'LOGIN' ? 'Tes questions gratuites sont utilisées.' : 'Tu n’as plus de question.', code === 'LOGIN' ? 'Me connecter' : 'Débloquer 20 questions', pay); pay(); }
   else if (code === 'ADULT') { waiting = ask; askAdult(); }
-  else if (!text) problem({ SLOW: 'Un peu trop vite.', FULL: 'Les questions gratuites sont épuisées pour aujourd’hui.', NOT_READY: 'TMK n’est pas encore ouvert.', NET: 'Pas de connexion.' }[code] ?? 'TMK est surchargé. Ta question n’a pas été comptée.', code === 'FULL' ? 'Débloquer' : 'Réessayer', code === 'FULL' ? pay : ask);
+  else if (!text) problem({ SLOW: 'Un peu trop vite.', FULL: 'Les questions gratuites sont épuisées pour aujourd’hui.', BLOCKED: 'Ce compte est suspendu.', NOT_READY: 'TMK n’est pas encore ouvert.', NET: 'Pas de connexion.' }[code] ?? 'TMK est surchargé. Ta question n’a pas été comptée.', code === 'BLOCKED' ? '' : code === 'FULL' ? 'Débloquer' : 'Réessayer', code === 'FULL' ? pay : ask);
 }
 async function send() {
   const text = $('text').value.trim();
