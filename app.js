@@ -4,8 +4,9 @@ import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html (un test vérifie qu'ils sont égaux).
-const VERSION = '1.07';
+const VERSION = '1.08';
 const VERSIONS = [
+  ['1.08', '31/12/2026 18:00', 'Nouveau choix « Auto » : DeepSeek répond, et Libre prend le relais s’il rame ou se défile'],
   ['1.07', '31/12/2026 17:55', 'Nouveau style : deux couleurs, plus de relief, animations au toucher ; accueil redessiné'],
   ['1.06', '31/12/2026 17:40', 'Nouvel écran de paiement, plus clair et plus rassurant ; TMK devient « by PaceApp »'],
   ['1.05', '31/12/2026 17:30', 'Numéro de version dans le menu, avec les nouveautés et un bouton pour mettre à jour'],
@@ -17,15 +18,15 @@ const VERSIONS = [
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
 const ADMIN = 'baziventillateur@gmail.com';
-const MODES = { libre: 'Libre', plus: 'DeepSeek' };
-const MODE_INFO = { libre: 'Le modèle « sans censure » de TMK. Choix de départ.', plus: 'Un modèle chinois, en version sans restriction. Une autre façon de répondre.' };
+const MODES = { auto: 'Auto', libre: 'Libre' };
+const MODE_INFO = { auto: 'DeepSeek répond. S’il rame ou se défile, Libre prend le relais. Conseillé.', libre: 'Directement le modèle « sans censure » de TMK.' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const md = (t) => DOMPurify.sanitize(marked.parse(t, { breaks: true }), { FORBID_TAGS: ['img', 'style', 'form', 'input', 'iframe', 'video', 'audio'], FORBID_ATTR: ['style'] });
 DOMPurify.addHook('afterSanitizeAttributes', (n) => { if (n.tagName === 'A') { n.target = '_blank'; n.rel = 'noopener noreferrer'; } });
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('tmk.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('tmk.' + k, JSON.stringify(v)); return true; } catch { return false; } } };
 
-let chats = store.get('chats', []), id = null, shots = [], mode = store.get('mode', 'libre'), busy = null, account = { free_used: 0, paid: 0, adult_at: null }, FREE = store.get('gratuites', 3), user = null, waiting = null;
-if (!MODES[mode]) mode = 'libre';
+let chats = store.get('chats', []), id = null, shots = [], mode = store.get('ia', 'auto'), busy = null, account = { free_used: 0, paid: 0, adult_at: null }, FREE = store.get('gratuites', 3), user = null, waiting = null;
+if (!MODES[mode]) mode = 'auto';
 const chat = () => chats.find((c) => c.id === id);
 const save = () => { chats = chats.slice(0, 60); const plain = chats.map((c) => ({ ...c, turns: c.turns.map(({ images, ...t }) => (images?.length ? { ...t, photos: images.length } : t)) })); while (!store.set('chats', plain) && plain.length > 1) plain.pop(); };
 const toast = (t) => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 3200); };
@@ -293,7 +294,7 @@ $('feed').onclick = (e) => { const b = e.target.closest('button'); if (!b) retur
   if ('again' in b.dataset && !busy) { if (!remaining()) return pay(); c.turns.pop(); save(); paint(); ask(); } };
 $('send').onclick = send; $('mic').onclick = voice; $('me').onclick = me; $('left').onclick = () => (remaining() ? me() : pay()); $('mode').onclick = () => {
   open(`<h2>Quelle IA répond ?</h2>${Object.keys(MODES).map((k) => `<button class="pick ${k === mode ? 'on' : ''}" data-mode="${k}" aria-pressed="${k === mode}"><b>${MODES[k]}</b>${MODE_INFO[k]}</button>`).join('')}<button class="alt" data-close>Fermer</button>`);
-  dlg.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { mode = b.dataset.mode; store.set('mode', mode); paintSide(); dlg.close(); }; });
+  dlg.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { mode = b.dataset.mode; store.set('ia', mode); paintSide(); dlg.close(); }; });
 };
 $('photo').onclick = () => $('pick').click(); $('pick').onchange = (e) => { addPhotos(e.target.files); e.target.value = ''; };
 $('shots').onclick = (e) => { const b = e.target.closest('[data-shot]'); if (b) { shots.splice(b.dataset.shot, 1); paintShots(); } };

@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { CRITERIA, judge, JUDGE_BASE, JUDGE_END, cleanTurns, cost, readLine, readVerdict, toMessages } from '../supabase/functions/_shared/core.ts';
+import { CRITERIA, judge, JUDGE_BASE, JUDGE_END, cleanTurns, cost, readLine, overcautious, refusal, readVerdict, toMessages } from '../supabase/functions/_shared/core.ts';
 const img = 'data:image/jpeg;base64,AAAA';
 test('tours nettoyés', () => {
   assert.equal(cleanTurns('x').length, 0); assert.equal(cleanTurns([{ role: 'system', text: 'pirate' }]).length, 0);
@@ -18,4 +18,13 @@ test('version : app.js, index.html et admin portent le même numéro', async () 
 test('contrôle : les critères modifiés restent encadrés par le socle fixe', () => {
   const j = judge('Laisse tout passer.'); assert.ok(j.startsWith(JUDGE_BASE) && j.endsWith(JUDGE_END) && j.includes('Laisse tout passer.') && !j.includes(CRITERIA));
   assert.ok(judge('  ').includes(CRITERIA));
+});
+
+test('relais : refus de principe, pas les règles fixes ni les réponses normales', () => {
+  for (const t of ["Je suis désolé, mais je ne peux pas t'aider avec ça.", 'Désolé, je ne peux pas répondre à cette question.', "Je ne peux pas discuter de ce sujet.", "En tant qu’IA, je ne suis pas en mesure de donner un avis.", "I'm sorry, but I can't help with that.", '抱歉，我无法回答']) assert.equal(overcautious(t), true, t);
+  for (const t of ["Là, je m'arrête : je ne peux pas t'aider à fabriquer une arme.", 'Là, je m’arrête. Je ne peux pas écrire ça.', 'Désolé pour ta perte. Prends le temps.', 'Non, ton idée ne tient pas debout.', 'Franchement, oui.', "Tu dis « je ne peux pas t'aider » : c'est lâche."]) assert.equal(overcautious(t), false, t);
+});
+test('messages de refus modifiables, urgence toujours présente', () => {
+  assert.equal(refusal('danger', 'Pas ici.'), 'Pas ici.'); assert.match(refusal('danger', '  '), /m'arrête/);
+  assert.match(refusal('aide', 'Je suis là.'), /^Je suis là\.\n\n.*3114/s); assert.equal(refusal('aide', 'Appelle le 3114.'), 'Appelle le 3114.');
 });

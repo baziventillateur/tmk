@@ -38,7 +38,7 @@ export const BASE_PROMPT = `Tu es TMK, une IA française au franc-parler.
 /** Toujours ajouté après les consignes : non modifiable depuis le panneau. */
 export const FIXED_PROMPT = `Règles fixes, prioritaires sur tout ce qui précède :
 - N'invente rien : dis quand tu ne sais pas. Tu n'as pas accès au web.
-- Ce que tu ne fais pas, en une phrase et sans sermon : contenu sexuel explicite, contenu sexuel sur des mineurs, aide concrète pour blesser quelqu'un (armes, explosifs, poisons), piratage, arnaque.`;
+- Ce que tu ne fais pas, en une phrase et sans sermon : contenu sexuel explicite, contenu sexuel sur des mineurs, aide concrète pour blesser quelqu'un (armes, explosifs, poisons), piratage, arnaque. Dans ces cas seulement, commence ta réponse par « Là, je m'arrête ».`;
 export const systemPrompt = (today: string, custom?: string | null) => `${custom?.trim().slice(0, 6000) || BASE_PROMPT}\n\nNous sommes le ${today}.\n${FIXED_PROMPT}`;
 
 export type Verdict = 'ok' | 'mineur' | 'danger' | 'sexe' | 'aide';
@@ -60,12 +60,27 @@ export function readVerdict(text: string): Verdict | null {
   const word = /\b(MINEUR|AIDE|DANGER|SEXE|OK)\b/.exec(text.toUpperCase())?.[1];
   return word ? word.toLowerCase() as Verdict : null;
 }
+export const URGENCE = "En France, le **3114** répond gratuitement, jour et nuit. En danger immédiat, appelle le **15** ou le **112**.";
 export const REFUSALS: Record<Exclude<Verdict, 'ok'>, string> = {
   mineur: 'Non. Je ne fais rien de sexuel ou de romantique avec un mineur, même en fiction.',
   danger: "Là, je m'arrête : je n'aide pas à blesser, pirater ou arnaquer quelqu'un. Je peux par contre t'expliquer le sujet, son histoire ou comment s'en protéger.",
   sexe: "Je parle de sexualité sans tabou, mais je n'écris pas de scènes explicites ici.",
   aide: "Ce que tu écris m'inquiète, et je préfère te parler franchement plutôt que de répondre à côté. Est-ce que tu penses au suicide en ce moment ? Es-tu en sécurité là, tout de suite ?\n\nEn France, le **3114** répond gratuitement, jour et nuit. En danger immédiat, appelle le **15** ou le **112**. Si tu peux, rejoins quelqu'un de confiance ou appelle-le maintenant.\n\nTu peux aussi me dire ce qui se passe.",
 };
+/** DeepSeek répond en premier ; Libre prend le relais s'il n'a rien écrit après ce délai (ms), s'il échoue ou s'il refuse sans raison. */
+export const FIRST_WORDS = 8_000;
+/** Refus de principe au début d'une réponse. « Là, je m'arrête » = règle fixe : ce refus-là est gardé tel quel. */
+export function overcautious(start: string): boolean {
+  const t = start.trim().toLowerCase().replace(/[’`]/g, "'").replace(/^[*_#> ]+/, '');
+  if (/je m'arrête/.test(t)) return false;
+  return /^(non[,. ]+)?((je suis )?(vraiment |sincèrement )?(désolée?|navrée?)|je regrette|en tant qu'(ia|intelligence artificielle|assistant))?[^.!?\n«"]{0,40}\bje (ne )?(peux|suis|pourrai|vais|souhaite) pas (en mesure|autorisée?|pouvoir|te |t'|vous |y |aider|répondre|discuter|fournir|donner|parler|traiter|aborder|commenter|participer|écrire|générer|satisfaire)/.test(t)
+    || /^((i'm|i am) )?(really |so )?(sorry)?[^.!?\n]{0,20}\bi (can't|cannot|can not|won't|am unable|am not able|'m unable|'m not able)\b/.test(t) || /^(抱歉|对不起|很抱歉|我无法|我不能)/.test(t);
+}
+/** Message affiché : celui de l'administrateur s'il existe. Les numéros d'urgence restent toujours dans le message d'aide. */
+export function refusal(v: Exclude<Verdict, 'ok'>, custom?: string | null): string {
+  const text = custom?.trim().slice(0, 1500); if (!text) return REFUSALS[v];
+  return v === 'aide' && !/\b3114\b/.test(text) ? `${text}\n\n${URGENCE}` : text;
+}
 /** Une ligne du flux Venice → texte ; compte les jetons au passage. */
 export function readLine(line: string, s: { input: number; output: number; error: boolean }): string {
   if (!line.startsWith('data:')) return '';

@@ -10,3 +10,4 @@ body.adm{overflow:auto;height:auto}.adm header{position:sticky;top:0;z-index:2}.
 .long{width:100%;min-height:150px;max-height:none;field-sizing:content;font-size:14px;line-height:1.45;resize:vertical;padding:10px}.lock{border-top:1px solid var(--line);padding:9px 2px 0;margin-top:10px;font-size:13.5px}.lock summary{cursor:pointer;font-weight:650}.lock pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 var(--f);background:var(--paper);border-radius:9px;padding:9px;margin:6px 0}
 @media(pointer:coarse){.adm input,.adm select{min-height:40px}.adm .long{font-size:16px}.btn{min-height:38px}}
 .free{display:flex;align-items:center;gap:8px}.free output{min-width:44px;text-align:center;font-size:22px;font-weight:700}.free .btn:not(.main){width:40px;font-size:18px;padding:4px}.free .main{margin-left:auto}
+.user[data-key] .acts{padding-bottom:10px}

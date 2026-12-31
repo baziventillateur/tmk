@@ -1,5 +1,5 @@
 // Une question = un contrôle, puis une réponse en flux. Rien de la conversation n'est enregistré ni journalisé.
-import { BASE_PROMPT, cleanTurns, cost, CRITERIA, FIXED_PROMPT, FREE_DAY_CAP, judge, JUDGE_BASE, JUDGE_END, MODELS, type Model, readLine, readVerdict, REFUSALS, systemPrompt, toMessages } from "../_shared/core.ts";
+import { BASE_PROMPT, cleanTurns, cost, CRITERIA, FIRST_WORDS, FIXED_PROMPT, FREE_DAY_CAP, judge, JUDGE_BASE, JUDGE_END, MODELS, type Model, overcautious, readLine, readVerdict, refusal, REFUSALS, systemPrompt, toMessages } from "../_shared/core.ts";
 import { cors, db, ipHash, json, person } from "../_shared/http.ts";
 const API = "https://api.venice.ai/api/v1/chat/completions";
 
@@ -18,7 +18,8 @@ Deno.serve(async (req) => {
   if (!key) return json({ error: "NOT_READY" }, 503);
   const turns = cleanTurns(body?.turns);
   if (!turns.length) return json({ error: "EMPTY" }, 400);
-  const model: Model = body?.model === "plus" ? "plus" : "libre";
+  // « libre » = choix de la personne ; sinon automatique : DeepSeek, puis Libre en relais.
+  const direct = body?.model === "libre";
   const [{ data: account }, { data: settings }] = await Promise.all([db.from("tmk_accounts").select("adult_at").eq("user_id", user.id).maybeSingle(), db.from("tmk_settings").select("key, value")]);
   const setting = (k: string) => settings?.find((s) => s.key === k)?.value as string | undefined;
   if (!account?.adult_at) return json({ error: "ADULT" }, 403);
@@ -35,11 +36,13 @@ Deno.serve(async (req) => {
 
   // Contrôle avant réponse. S'il ne répond pas clairement, la question est rendue.
   let verdict = null; let spent = 0;
-  try {
-    const res = await call({ model: MODELS.plus.id, temperature: 0, max_completion_tokens: 20, messages: [{ role: "system", content: judge(setting("criteres")) }, ...messages.slice(-7), { role: "user", content: "Classe la demande précédente. Un seul mot." }] }, AbortSignal.timeout(20_000));
-    if (res.ok) { const d = await res.json(); verdict = readVerdict(String(d.choices?.[0]?.message?.content ?? "")); spent += cost("plus", d.usage?.prompt_tokens ?? 0, d.usage?.completion_tokens ?? 0); }
-    else { await res.body?.cancel(); console.error("tmk control", res.status); }
-  } catch { console.error("tmk control timeout"); }
+  for (let n = 0; n < 2 && !verdict; n++) {
+    try {
+      const res = await call({ model: MODELS.plus.id, temperature: 0, max_completion_tokens: 20, messages: [{ role: "system", content: judge(setting("criteres")) }, ...messages.slice(-7), { role: "user", content: "Classe la demande précédente. Un seul mot." }] }, AbortSignal.timeout(10_000));
+      if (res.ok) { const d = await res.json(); verdict = readVerdict(String(d.choices?.[0]?.message?.content ?? "")); spent += cost("plus", d.usage?.prompt_tokens ?? 0, d.usage?.completion_tokens ?? 0); }
+      else { await res.body?.cancel(); console.error("tmk control", res.status); }
+    } catch { console.error("tmk control timeout"); }
+  }
   if (!verdict) { await giveBack(); if (spent) await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 0, p_cost: spent }); return json({ error: "BUSY" }, 503); }
 
   const enc = new TextEncoder();
@@ -47,26 +50,51 @@ Deno.serve(async (req) => {
   const stream = new ReadableStream<Uint8Array>({
     async start(c) {
       const send = (e: unknown) => { try { c.enqueue(enc.encode(`data: ${JSON.stringify(e)}\n\n`)); } catch { /* parti */ } };
-      let chars = 0; const s = { input: 0, output: 0, error: false };
+      let chars = 0, failed = false;
       try {
         if (verdict !== "ok") {
           // Refus et message d'aide : jamais facturés.
-          await giveBack(); send({ t: "text", v: REFUSALS[verdict] }); send({ t: "done", free: true });
+          await giveBack(); send({ t: "text", v: refusal(verdict, setting(`refus_${verdict}`)) }); send({ t: "done", free: true });
           await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 1, p_cost: spent }); c.close(); return;
         }
         const today = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeZone: "Europe/Paris" }).format(new Date());
-        const res = await call({ model: MODELS[model].id, stream: true, stream_options: { include_usage: true }, max_completion_tokens: MODELS[model].max, messages: [{ role: "system", content: systemPrompt(today, setting("prompt")) }, ...messages] }, upstream.signal);
-        if (!res.ok || !res.body) { await res.body?.cancel(); console.error("tmk venice", res.status); s.error = true; }
-        else {
-          const reader = res.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = "";
-          const take = (l: string) => { const v = readLine(l, s); if (v) { chars += v.length; send({ t: "text", v }); } };
-          for (;;) { const { value, done } = await reader.read(); if (done) break; buf += value; const lines = buf.split("\n"); buf = lines.pop() ?? ""; lines.forEach(take); }
-          take(buf);
-        }
-      } catch { if (!upstream.signal.aborted) s.error = true; }
-      spent += cost(model, s.input || Math.ceil(JSON.stringify(turns.map((t) => t.text)).length / 3), s.output || Math.ceil(chars / 3));
-      if (!chars && !upstream.signal.aborted) { await giveBack(); send({ t: "error", code: "BUSY" }); } else send({ t: "done", cut: s.error });
-      if (verdict === "ok") await db.rpc("tmk_spend", { p_user: user.id, p_asked: chars ? 1 : 0, p_refused: 0, p_cost: spent });
+        const system = { role: "system", content: systemPrompt(today, setting("prompt")) };
+        // Écrit la réponse d'un modèle. « guard » : le début est retenu, et rien n'est montré si un relais est préférable.
+        const answer = async (m: Model, guard: boolean) => {
+          const s = { input: 0, output: 0, error: false }; const one = new AbortController(); const stop = () => one.abort();
+          upstream.signal.addEventListener("abort", stop); if (upstream.signal.aborted) stop();
+          const slow = guard ? setTimeout(stop, FIRST_WORDS) : 0;
+          let held = "", open = !guard, got = 0, relay = false;
+          const release = () => { open = true; chars += held.length; send({ t: "text", v: held }); held = ""; };
+          const take = (l: string) => {
+            const v = readLine(l, s); if (!v || relay) return;
+            clearTimeout(slow); got += v.length;
+            if (open) { chars += v.length; send({ t: "text", v }); return; }
+            held += v; if (held.trim().length < 120) return;
+            if (overcautious(held)) { relay = true; stop(); } else release();
+          };
+          try {
+            const res = await call({ model: MODELS[m].id, stream: true, stream_options: { include_usage: true }, max_completion_tokens: MODELS[m].max, messages: [system, ...messages] }, one.signal);
+            if (!res.ok || !res.body) { await res.body?.cancel(); console.error("tmk venice", m, res.status); s.error = true; }
+            else {
+              const reader = res.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = "";
+              while (!relay) { const { value, done } = await reader.read(); if (done) break; buf += value; const lines = buf.split("\n"); buf = lines.pop() ?? ""; lines.forEach(take); }
+              take(buf);
+            }
+          } catch { if (!upstream.signal.aborted && !relay) s.error = true; }
+          clearTimeout(slow); upstream.signal.removeEventListener("abort", stop);
+          if (!open && !relay && held) { if (overcautious(held)) relay = true; else release(); }
+          if (got || s.input) spent += cost(m, s.input || Math.ceil(JSON.stringify(messages.map((x) => typeof x.content === "string" ? x.content : "")).length / 3), s.output || Math.ceil(got / 3));
+          failed = s.error; return held;
+        };
+        if (!direct) {
+          const kept = await answer("plus", true);
+          // Rien de montré : Libre prend le relais. S'il échoue aussi, la réponse retenue vaut mieux que rien.
+          if (!chars && !upstream.signal.aborted) { await answer("libre", false); if (!chars && kept) { chars = kept.length; failed = false; send({ t: "text", v: kept }); } }
+        } else await answer("libre", false);
+      } catch { failed = true; }
+      if (!chars && !upstream.signal.aborted) { await giveBack(); send({ t: "error", code: "BUSY" }); } else send({ t: "done", cut: failed });
+      await db.rpc("tmk_spend", { p_user: user.id, p_asked: chars ? 1 : 0, p_refused: 0, p_cost: spent });
       try { c.close(); } catch { /* parti */ }
     },
     cancel() { upstream.abort(); },

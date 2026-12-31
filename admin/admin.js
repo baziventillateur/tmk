@@ -6,7 +6,7 @@ const toast = (t) => { $('toast').textContent = t; $('toast').classList.add('on'
 const euro = (c) => (c / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: c % 100 ? 2 : 0 }), day = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: '2-digit' });
 const usd = (m) => { const v = m / 1e6; return (v && v < .01 ? v.toFixed(4) : v.toFixed(2)).replace('.', ',') + ' $'; };
 const ago = (d) => { const m = Math.round((Date.now() - new Date(d)) / 6e4); return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : day(d); };
-let data = null, texts = null, all = false, allBuys = false, query = '', sort = 'last_at', open = null, saved = {}, freeDraft = null; const draft = {};
+let data = null, texts = null, all = false, allBuys = false, query = '', sort = 'last_at', open = null, openMsg = null, saved = {}, freeDraft = null; const draft = {};
 
 const kpi = (n, l) => `<div><b>${esc(n)}</b>${l}</div>`;
 function summary() {
@@ -15,7 +15,7 @@ function summary() {
   const sum = (f) => days.reduce((n, j) => n + j[f], 0), top = Math.max(1, ...days.map((j) => j.asked)), t = days[29];
   return `<section><h2>En bref</h2><div class="kpi">${kpi(data.visiteurs, 'visiteurs')}${kpi(data.inscrits, 'inscrits')}${kpi(data.acheteurs, 'ont payé')}${kpi(euro(data.ventes_cents), 'encaissés')}${kpi(t.asked, "questions aujourd'hui")}${kpi(usd(sum('cost_micros')), 'coût IA, 30 jours')}</div>
     <div class="bars" role="img" aria-label="${sum('asked')} questions en 30 jours, ${t.asked} aujourd'hui">${days.map((j, i) => `<i class="${i === 29 ? 'last' : ''}" style="height:${Math.round(j.asked / top * 100)}%" title="${day(j.d)} : ${j.asked}"></i>`).join('')}</div><div class="axis"><span>${day(days[0].d)}</span><span>30 jours : ${sum('asked')} questions, ${sum('refused')} refus</span><span>aujourd'hui</span></div>
-    <p class="note" style="margin:8px 0 0">Coût calculé sur l'usage réel (mots lus et écrits, dictée) au tarif public de l'API, contrôle compris. Libre et DeepSeek sont payants tous les deux. Visiteurs sans compte : ${data.sans_compte.posees} questions, ${usd(data.sans_compte.cout)}.</p></section>
+    <p class="note" style="margin:8px 0 0">Coût calculé sur l'usage réel (mots lus et écrits, dictée) au tarif public de l'API, contrôle et relais compris. Visiteurs sans compte : ${data.sans_compte.posees} questions, ${usd(data.sans_compte.cout)}.</p></section>
     <section><h2>Questions gratuites</h2><p class="note">Offertes à chaque nouvelle personne. 0 = aucune. Actif tout de suite, l'accueil s'adapte.</p><div class="free"><button class="btn" data-step="-1" aria-label="Moins">−</button><output id="freeN">${freeDraft ?? data.gratuites}</output><button class="btn" data-step="1" aria-label="Plus">+</button><button class="btn main" id="saveFree" ${(freeDraft ?? data.gratuites) === data.gratuites ? 'disabled' : ''}>Enregistrer</button></div></section>`;
 }
 const left = (c) => c.restantes + (c.restantes ? 0 : Math.max(0, data.gratuites - c.free_used));
@@ -35,14 +35,19 @@ const BOX = {
   prompt: ["Consignes de l'IA", 'Le caractère de TMK : ton, longueur, sujets, humour.'],
   criteres: ['Critères du contrôle', 'Lus avant chaque réponse. Ajoute ici ce qui doit passer, ou ce qui doit être bloqué en plus.'],
 };
-const origin = (k) => k === 'prompt' ? texts.origine : texts.criteres, current = (k) => saved[k]?.texte ?? origin(k);
-const lock = (k) => k === 'prompt' ? `<h3>Ajouté à la fin des consignes</h3><pre>${esc(texts.fixe)}</pre>` : `<h3>Lu avant tes critères</h3><pre>${esc(texts.socle)}</pre><h3>Lu après tes critères</h3><pre>${esc(texts.rappel)}</pre><h3>Messages de refus</h3><pre>${esc(Object.values(texts.refus).join('\n\n'))}</pre>`;
+const MSG = {
+  refus_danger: ['Quand la demande sert à nuire', ''], refus_sexe: ['Quand on demande du porno', ''], refus_mineur: ['Quand un mineur est concerné', ''],
+  refus_aide: ['Quand la personne semble en danger', 'Si tu retires le 3114, il est rajouté à la fin.'],
+};
+const origin = (k) => k === 'prompt' ? texts.origine : k === 'criteres' ? texts.criteres : texts.refus[k.slice(6)] ?? '', current = (k) => saved[k]?.texte ?? origin(k);
+const lock = (k) => k === 'prompt' ? `<h3>Ajouté à la fin des consignes</h3><pre>${esc(texts.fixe)}</pre>` : `<h3>Lu avant tes critères</h3><pre>${esc(texts.socle)}</pre><h3>Lu après tes critères</h3><pre>${esc(texts.rappel)}</pre>`;
 function textBoxes() {
   if (!texts) return `<section><h2>Consignes de l'IA</h2><p class="empty">Consignes indisponibles. Touche « Actualiser ».</p></section>`;
+  const field = (k, title, max) => `<textarea class="long" maxlength="${max}" aria-label="${title}">${esc(draft[k] ?? current(k))}</textarea>
+    <div class="acts" style="margin:8px 0 0"><button class="btn main" data-save>Enregistrer</button><button class="btn" data-reset>Remettre le texte d'origine</button></div>`;
   return Object.entries(BOX).map(([k, [title, note]]) => `<section data-key="${k}"><h2>${title}</h2><p class="note">${note} Actif dès la question suivante.${saved[k] ? ` Modifié le ${day(saved[k].le)}.` : ''}</p>
-    <textarea class="long" maxlength="6000" aria-label="${title}">${esc(draft[k] ?? current(k))}</textarea>
-    <div class="acts" style="margin:8px 0 0"><button class="btn main" data-save>Enregistrer</button><button class="btn" data-reset>Remettre le texte d'origine</button></div>
-    <details class="lock"><summary>🔒 Voir la partie fixe</summary>${k === 'criteres' ? '<p class="note" style="margin-top:6px">Tes critères affinent les cas limites. Ils n’annulent pas les blocages sur les mineurs, les modes d’emploi pour nuire et le porno, ni l’aide aux personnes en danger.</p>' : ''}${lock(k)}</details></section>`).join('');
+    ${field(k, title, 6000)}
+    <details class="lock"><summary>🔒 Voir la partie fixe</summary>${k === 'criteres' ? '<p class="note" style="margin-top:6px">Tes critères affinent les cas limites. Ils n’annulent pas les blocages sur les mineurs, les modes d’emploi pour nuire et le porno, ni l’aide aux personnes en danger.</p>' : ''}${lock(k)}</details></section>`).join('') + `<section><h2>Messages de refus</h2><p class="note">Ce que TMK écrit quand il bloque. Mets tes propres mots.</p>${Object.entries(MSG).map(([k, [title, note]]) => `<details class="user" data-key="${k}" ${openMsg === k ? 'open' : ''}><summary><span>${title}</span><b></b><small>${saved[k] ? `Modifié le ${day(saved[k].le)}` : 'Texte d’origine'}</small></summary>${note ? `<p class="note">${note}</p>` : ''}${field(k, title, 1500)}</details>`).join('')}</section>`;
 }
 function paint() {
   $('page').innerHTML = summary() + `<section><h2>Inscrits</h2><div class="tool"><input id="q" type="search" placeholder="Chercher un e-mail" aria-label="Chercher un e-mail" value="${esc(query)}"><select id="sort" aria-label="Trier">${[['last_at', 'Récents'], ['cout', 'Coût IA'], ['asked', 'Questions'], ['cents', 'Payé']].map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="users">${userRows()}</div></section>` + buys() + textBoxes(); sync();
@@ -60,12 +65,13 @@ async function act(f, args, ok) { const { error } = await sb.rpc(f, args); if (e
 const sure = (b, ask) => { if (b.dataset.sure) return true; const was = b.textContent; b.dataset.sure = 1; b.textContent = ask; setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.sure; b.textContent = was; } }, 4000); return false; };
 const fit = (t) => { if (!CSS.supports('field-sizing', 'content')) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; } };
 const changed = (k) => draft[k] !== undefined && draft[k].trim() !== current(k);
-addEventListener('beforeunload', (e) => { if (texts && Object.keys(BOX).some(changed)) e.preventDefault(); });
+addEventListener('beforeunload', (e) => { if (texts && Object.keys({ ...BOX, ...MSG }).some(changed)) e.preventDefault(); });
 const sync = () => document.querySelectorAll('[data-key]').forEach((x) => { const k = x.dataset.key; fit(x.querySelector('textarea')); x.querySelector('[data-save]').disabled = !changed(k) || !draft[k].trim(); x.querySelector('[data-reset]').disabled = (draft[k] ?? current(k)) === origin(k) && !saved[k]; });
 
 $('reload').onclick = async () => { $('reload').disabled = true; await load().catch(() => toast('Actualisation impossible.')); $('reload').disabled = false; };
 $('page').addEventListener('input', (e) => { if (e.target.id === 'q') { query = e.target.value; $('users').innerHTML = userRows(); } if (e.target.id === 'sort') { sort = e.target.value; $('users').innerHTML = userRows(); } const k = e.target.closest('[data-key]')?.dataset.key; if (k) { draft[k] = e.target.value; sync(); } });
-$('page').addEventListener('toggle', (e) => { const u = e.target.dataset?.user; if (u) open = e.target.open ? u : open === u ? null : open; }, true);
+$('page').addEventListener('toggle', (e) => { const m = e.target.dataset?.key; if (m) { openMsg = e.target.open ? m : openMsg === m ? null : openMsg; if (e.target.open) fit(e.target.querySelector('textarea')); }
+  const u = e.target.dataset?.user; if (u) open = e.target.open ? u : open === u ? null : open; }, true);
 $('page').addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return; const id = b.closest('[data-user]')?.dataset.user;
   if (b.id === 'allUsers') { all = !all; $('users').innerHTML = userRows(); }
