@@ -28,18 +28,22 @@ function buys() {
   const list = allBuys ? data.achats : data.achats.slice(0, 5);
   return `<section><h2>Achats</h2>${list.map((a) => `<div class="buy"><span>${esc(a.email)}</span><b>${a.refunded ? `<s>${euro(a.amount_cents)}</s>` : euro(a.amount_cents)}</b><small>${a.questions} questions${a.refunded ? ', remboursé' : ''}</small><small>${day(a.created_at)}</small></div>`).join('') || '<p class="empty">Aucun achat pour le moment. Ils apparaîtront ici dès que Stripe sera branché.</p>'}${data.achats.length > 5 ? `<button class="more" id="allBuys">${allBuys ? 'Réduire' : `Tout voir (${data.achats.length})`}</button>` : ''}</section>`;
 }
+// Textes modifiables. Les blocages eux-mêmes restent dans le code : seule leur formulation se change.
 const BOX = {
   prompt: ["Consignes de l'IA", 'Le caractère de TMK : ton, longueur, sujets, humour.'],
+  regles: ['Ajouté à la fin des consignes', 'Rappel lu juste après tes consignes, à chaque réponse.'],
   criteres: ['Critères du contrôle', 'Lus avant chaque réponse. Ajoute ici ce qui doit passer, ou ce qui doit être bloqué en plus.'],
+  refus_danger: ['Message de refus : danger, piratage, arnaque', 'Ce que lit la personne quand sa demande est bloquée.'],
+  refus_sexe: ['Message de refus : scène explicite', 'Ce que lit la personne quand sa demande est bloquée.'],
+  refus_mineur: ['Message de refus : mineurs', 'Ce que lit la personne quand sa demande est bloquée.'],
 };
-const origin = (k) => k === 'prompt' ? texts.origine : texts.criteres, current = (k) => saved[k]?.texte ?? origin(k);
-const lock = (k) => k === 'prompt' ? `<h3>Ajouté à la fin des consignes</h3><pre>${esc(texts.fixe)}</pre>` : `<h3>Lu avant tes critères</h3><pre>${esc(texts.socle)}</pre><h3>Lu après tes critères</h3><pre>${esc(texts.rappel)}</pre><h3>Messages de refus</h3><pre>${esc(Object.values(texts.refus).join('\n\n'))}</pre>`;
+const origin = (k) => ({ prompt: texts.origine, criteres: texts.criteres, regles: texts.regles })[k] ?? texts.refus?.[k.slice(6)] ?? '', current = (k) => saved[k]?.texte ?? origin(k);
 function textBoxes() {
   if (!texts) return `<section><h2>Consignes de l'IA</h2><p class="empty">Consignes indisponibles. Touche « Actualiser ».</p></section>`;
   return Object.entries(BOX).map(([k, [title, note]]) => `<section data-key="${k}"><h2>${title}</h2><p class="note">${note} Actif dès la question suivante.${saved[k] ? ` Modifié le ${day(saved[k].le)}.` : ''}</p>
-    <textarea class="long" maxlength="6000" aria-label="${title}">${esc(draft[k] ?? current(k))}</textarea>
-    <div class="acts" style="margin:8px 0 0"><button class="btn main" data-save>Enregistrer</button><button class="btn" data-reset>Remettre le texte d'origine</button></div>
-    <details class="lock"><summary>🔒 Voir la partie fixe</summary>${k === 'criteres' ? '<p class="note" style="margin-top:6px">Tes critères affinent les cas limites. Ils n’annulent pas les blocages sur les mineurs, les modes d’emploi pour nuire et le porno, ni l’aide aux personnes en danger.</p>' : ''}${lock(k)}</details></section>`).join('');
+    <textarea class="long ${k.startsWith('refus') || k === 'regles' ? 'short' : ''}" maxlength="${k.startsWith('refus') ? 1000 : 6000}" aria-label="${title}">${esc(draft[k] ?? current(k))}</textarea>
+    <div class="acts" style="margin:8px 0 0"><button class="btn main" data-save>Enregistrer</button><button class="btn" data-reset>Remettre le texte d'origine</button></div></section>`).join('')
+    + `<section><h2>🔒 Sécurités de base</h2><p class="note">Non modifiables ici : mineurs, modes d’emploi pour nuire, porno, et aide aux personnes en danger. Elles protègent les visiteurs, et toi.</p><details class="lock"><summary>Voir les textes</summary><h3>Fin des consignes</h3><pre>${esc(texts.fixe)}</pre><h3>Avant tes critères</h3><pre>${esc(texts.socle)}</pre><h3>Après tes critères</h3><pre>${esc(texts.rappel)}</pre><h3>Message d’aide (3114)</h3><pre>${esc(texts.refus.aide)}</pre></details></section>`;
 }
 function paint() {
   $('page').innerHTML = summary() + `<section><h2>Inscrits</h2><div class="tool"><input id="q" type="search" placeholder="Chercher un e-mail" aria-label="Chercher un e-mail" value="${esc(query)}"><select id="sort" aria-label="Trier">${[['last_at', 'Récents'], ['asked', 'Questions'], ['cents', 'Payé']].map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="users">${userRows()}</div></section>` + buys() + textBoxes(); sync();

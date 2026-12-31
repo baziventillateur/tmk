@@ -4,39 +4,40 @@ import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html (un test vérifie qu'ils sont égaux).
-const VERSION = '1.06';
+const VERSION = '1.07';
 const VERSIONS = [
+  ['1.07', '31/12/2026 17:55', 'Trois offres au choix, un bouton Support, et des questions gratuites mieux protégées'],
   ['1.06', '31/12/2026 17:40', 'Nouvel écran de paiement, plus clair et plus rassurant ; TMK devient « by PaceApp »'],
   ['1.05', '31/12/2026 17:30', 'Numéro de version dans le menu, avec les nouveautés et un bouton pour mettre à jour'],
   ['1.04', '31/12/2026 17:17', 'Connexion : les codes reçus par e-mail passent aussi à 8 chiffres'],
-  ['1.03', '31/12/2026 17:12', 'Un menu explique les deux IA au choix, et TMK répond plus librement'],
+  ['1.03', '31/12/2026 17:12', 'TMK répond plus librement'],
   ['1.02', '31/12/2026 17:11', 'Les réponses arrivent mot par mot, avec une animation pendant l’attente'],
   ['1.01', '31/12/2026 16:59', 'TMK est en ligne : questions écrites, à la voix ou avec une photo'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
 const ADMIN = 'baziventillateur@gmail.com';
-const MODES = { libre: 'Libre', plus: 'DeepSeek' };
-const MODE_INFO = { libre: 'Le modèle « sans censure » de TMK. Choix de départ.', plus: 'Un modèle chinois, en version sans restriction. Une autre façon de répondre.' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const md = (t) => DOMPurify.sanitize(marked.parse(t, { breaks: true }), { FORBID_TAGS: ['img', 'style', 'form', 'input', 'iframe', 'video', 'audio'], FORBID_ATTR: ['style'] });
 DOMPurify.addHook('afterSanitizeAttributes', (n) => { if (n.tagName === 'A') { n.target = '_blank'; n.rel = 'noopener noreferrer'; } });
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('tmk.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('tmk.' + k, JSON.stringify(v)); return true; } catch { return false; } } };
 
-let chats = store.get('chats', []), id = null, shots = [], mode = store.get('mode', 'libre'), busy = null, account = { free_used: 0, paid: 0, adult_at: null }, user = null, waiting = null;
-if (!MODES[mode]) mode = 'libre';
+let chats = store.get('chats', []), id = null, shots = [], busy = null, account = { free_used: 0, paid: 0, adult_at: null }, user = null, waiting = null;
 const chat = () => chats.find((c) => c.id === id);
 const save = () => { chats = chats.slice(0, 60); const plain = chats.map((c) => ({ ...c, turns: c.turns.map(({ images, ...t }) => (images?.length ? { ...t, photos: images.length } : t)) })); while (!store.set('chats', plain) && plain.length > 1) plain.pop(); };
 const toast = (t) => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 3200); };
 const known = () => user && !user.is_anonymous && user.email;
-const remaining = () => account.paid || Math.max(0, 3 - account.free_used);
+// Gratuites : chiffre du serveur, qui reconnaît aussi une fenêtre privée. null = pas encore répondu.
+let free = null, freeAfter = 0;
+const remaining = () => account.paid || (free ?? 1);
+async function freeLeft() { if (!user) return; const r = await call('tmk-chat', { etat: true }).catch(() => null), d = r?.ok ? await r.json().catch(() => null) : null; if (d && Number.isInteger(d.libres)) { free = d.libres; freeAfter = d.ensuite; } }
 
 // ── Affichage ──
 function paintSide() {
   $('list').innerHTML = chats.map((c) => `<div class="it ${c.id === id ? 'on' : ''}"><button data-open="${c.id}">${esc(c.title)}</button><button class="ic" data-del="${c.id}" aria-label="Supprimer ${esc(c.title)}">✕</button></div>`).join('');
   $('me').textContent = known() ? user.email : 'Se connecter'; $('admin').hidden = !known() || user.email.toLowerCase() !== ADMIN;
-  const n = remaining(); $('left').textContent = account.paid ? `${n} question${n > 1 ? 's' : ''}` : n ? `${n} gratuite${n > 1 ? 's' : ''}` : 'Débloquer';
-  $('mode').textContent = MODES[mode] + ' ▾'; $('title').textContent = chat()?.title ?? 'TMK, l’IA débridée';
+  const n = remaining(); $('left').hidden = !account.paid && free === null; $('left').textContent = account.paid ? `${n} question${n > 1 ? 's' : ''}` : n ? `${n} gratuite${n > 1 ? 's' : ''}` : 'Débloquer';
+  $('title').textContent = chat()?.title ?? 'TMK, l’IA débridée';
 }
 const toolsHtml = (t, i, last) => `<button data-copy="${i}">Copier</button><button data-say="${i}">Écouter</button>${last ? '<button data-again>Refaire</button>' : ''}${t.cut ? '<span>Réponse coupée</span>' : ''}`;
 function turnHtml(t, i, last) {
@@ -57,7 +58,7 @@ async function session() {
   if (data.session) user = data.session.user;
   else { const r = await sb.auth.signInAnonymously(); if (r.error) throw r.error; user = r.data.user; }
 }
-async function refresh() { if (!user) return; const { data } = await sb.from('tmk_accounts').select('free_used, paid, adult_at').eq('user_id', user.id).maybeSingle(); account = data ?? { free_used: 0, paid: 0, adult_at: null }; paintSide(); }
+async function refresh() { if (!user) return; const { data } = await sb.from('tmk_accounts').select('free_used, paid, adult_at').eq('user_id', user.id).maybeSingle(); account = data ?? { free_used: 0, paid: 0, adult_at: null }; if (!account.paid) await freeLeft(); paintSide(); }
 async function call(fn, body, init = {}) {
   const { data } = await sb.auth.getSession();
   return fetch(`${SUPABASE_URL}/functions/v1/${fn}`, { method: 'POST', body: body instanceof Blob ? body : JSON.stringify(body), signal: init.signal, headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${data.session?.access_token ?? ''}`, 'Content-Type': body instanceof Blob ? body.type || 'audio/webm' : 'application/json' } });
@@ -96,27 +97,33 @@ const draw = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const LOCK = draw('<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>');
 const BRAND = '<div class="brandline"><img src="icon.svg" alt="" width="30" height="30"><span><b>TMK</b><small>by PaceApp</small></span></div>';
 const payShell = (left, right) => `<button class="ic x" data-close aria-label="Fermer">✕</button><div class="payl">${BRAND}${left}</div><div class="payr">${right}</div>`;
-let paying = null;
+// Offres : mêmes valeurs que PACKS dans core.ts, seul le serveur fixe le prix payé.
+const PACKS = { p10: { questions: 10, cents: 200 }, p30: { questions: 30, cents: 500, tag: 'Populaire' }, p200: { questions: 200, cents: 2000, tag: 'Économique' } };
+let paying = null, pack = 'p30';
+const euros = (id) => `${PACKS[id].cents / 100} €`, each = (id) => `${Math.round(PACKS[id].cents / PACKS[id].questions)} c / question`;
+const payLabel = () => `Payer ${euros(pack)} · ${PACKS[pack].questions} questions`;
+const packCard = (id) => `<label class="pack"><input type="radio" name="pack" value="${id}" ${id === pack ? 'checked' : ''}><span class="pk">${PACKS[id].tag ? `<em>${PACKS[id].tag}</em>` : ''}<strong>${PACKS[id].questions}</strong><span class="q">questions</span><b>${euros(id)}</b><small>${each(id)}</small></span></label>`;
 function pay() {
-  if (!known()) return login('Tes questions gratuites sont utilisées. Connecte-toi pour continuer.');
-  const proof = (d, t, u) => `<li><i>${draw(d)}</i><span><b>${t}</b>${u}</span></li>`;
-  open(payShell(`<div class="offer"><p class="sum"><b>5 €</b><span><b>20 questions</b>25 centimes la question</span></p><p class="terms">Une seule fois, sans abonnement</p></div>`,
-    `<h2 id="payT" tabindex="-1">Continue avec 20 questions</h2>
+  if (!known()) return login(freeAfter ? `Il te reste ${freeAfter} question${freeAfter > 1 ? 's' : ''} gratuite${freeAfter > 1 ? 's' : ''} : donne ton e-mail pour ${freeAfter > 1 ? 'les' : 'la'} débloquer.` : 'Tes questions gratuites sont utilisées. Connecte-toi pour continuer.');
+  const proof = (d, t, u) => `<li><i>${draw(d)}</i><span><b>${t}</b><small>${u}</small></span></li>`;
+  open(payShell(`<fieldset class="packs"><legend>Choisis ton nombre de questions</legend>${Object.keys(PACKS).map(packCard).join('')}</fieldset><p class="once">Une seule fois, sans abonnement</p>`,
+    `<h2 id="payT" tabindex="-1">Continue avec TMK</h2>
     <ul class="proofs">${proof('<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>', 'Disponibles tout de suite', 'Tu reprends ta discussion là où tu en étais.')}${proof('<path d="M4 9h10a5 5 0 0 1 0 10H9M4 9l4-4M4 9l4 4"/>', 'Remboursables 14 jours', 'Les questions non utilisées, sur demande.')}${proof('<path d="M5 12.5 10 17 19 7"/>', 'Comptées seulement si TMK répond', 'Une question refusée ne coûte rien.')}</ul>
-    <div id="payErr" role="alert"></div><button class="go" id="buy">${LOCK}<span>Payer 5 €</span></button>
+    <div id="payErr" role="alert"></div><button class="go" id="buy">${LOCK}<span>${payLabel()}</span></button>
     <p class="safe" id="paySt">Paiement sur la page sécurisée de Stripe. TMK ne voit jamais ta carte.</p>
     <p class="law">Les questions sont disponibles tout de suite ; tu renonces au délai de rétractation pour celles déjà utilisées. <a href="conditions.html" target="_blank">Conditions</a></p>
     <div class="payf"><span>${esc(user.email)}</span><button data-close>Plus tard</button></div>`), 'pay');
   dlg.setAttribute('aria-labelledby', 'payT'); $('payT').focus(); dlg.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => dlg.close(); });
-  const safe = $('paySt').textContent;
+  const safe = $('paySt').textContent, radios = dlg.querySelectorAll('[name=pack]');
+  radios.forEach((r) => { r.onchange = () => { pack = r.value; $('payErr').innerHTML = ''; $('buy').lastElementChild.textContent = payLabel(); }; });
   $('buy').onclick = async () => {
-    const b = $('buy'), ctl = paying = new AbortController(); $('payErr').innerHTML = ''; b.disabled = true; b.setAttribute('aria-busy', 'true'); b.innerHTML = '<i class="spin"></i><span>Ouverture de Stripe…</span>';
+    const b = $('buy'), ctl = paying = new AbortController(); $('payErr').innerHTML = ''; b.disabled = true; radios.forEach((r) => { r.disabled = true; }); b.setAttribute('aria-busy', 'true'); b.innerHTML = '<i class="spin"></i><span>Ouverture de Stripe…</span>';
     const slow = setTimeout(() => { $('paySt').textContent = 'C’est un peu long, ne ferme pas la page.'; }, 6000), stop = setTimeout(() => ctl.abort('lent'), 20_000);
-    const r = await call('tmk-pay', {}, { signal: ctl.signal }).catch(() => null), d = await r?.json().catch(() => null); clearTimeout(slow); clearTimeout(stop);
+    const r = await call('tmk-pay', { pack }, { signal: ctl.signal }).catch(() => null), d = await r?.json().catch(() => null); clearTimeout(slow); clearTimeout(stop);
     if (paying !== ctl) return; // fenêtre fermée entre-temps : on ne part pas chez Stripe
-    if (d?.url?.startsWith('https://checkout.stripe.com/')) { store.set('achat', { paid: account.paid, id }); try { sessionStorage.setItem('tmk.texte', $('text').value); } catch { /* facultatif */ } location.href = d.url; return; }
-    paying = null; $('paySt').textContent = safe; b.disabled = false; b.removeAttribute('aria-busy'); b.innerHTML = `${LOCK}<span>${d?.error === 'NOT_READY' ? 'Payer 5 €' : 'Réessayer'}</span>`;
-    $('payErr').innerHTML = `<p>${d?.error === 'NOT_READY' ? 'Le paiement n’est pas encore ouvert. Reviens bientôt.' : 'La page de paiement ne s’ouvre pas.'} Rien n’a été débité.</p>`;
+    if (d?.url?.startsWith('https://checkout.stripe.com/')) { store.set('achat', { paid: account.paid, id, pack }); try { sessionStorage.setItem('tmk.texte', $('text').value); } catch { /* facultatif */ } location.href = d.url; return; }
+    paying = null; $('paySt').textContent = safe; radios.forEach((r) => { r.disabled = false; }); b.disabled = false; b.removeAttribute('aria-busy'); b.innerHTML = `${LOCK}<span>${d?.error === 'NOT_READY' ? payLabel() : 'Réessayer'}</span>`;
+    $('payErr').innerHTML = `<p>${d?.error === 'NOT_READY' ? 'Le paiement n’est pas encore ouvert. Reviens bientôt.' : 'La page de paiement ne s’ouvre pas.'} Rien n’a été débité. <button type="button" id="payHelp">Contacter le support</button></p>`; $('payHelp').onclick = () => { dlg.close(); Support.open(); };
   };
 }
 dlg.addEventListener('close', () => { paying = null; });
@@ -124,7 +131,8 @@ addEventListener('pageshow', (e) => { if (e.persisted && dlg.open && dlg.classLi
 /** Retour de Stripe : seul le solde en base prouve le paiement. */
 async function paid() {
   const before = store.get('achat', { paid: 0, id: null }); if (before.id && chats.some((c) => c.id === before.id)) go(before.id);
-  const show = (icon, t, p, btn) => { open(payShell('<div class="offer"><p class="sum"><b>5 €</b><span><b>20 questions</b>Paiement unique</span></p></div>', `<div class="state">${icon}<h2 id="payT" tabindex="-1">${t}</h2><p role="status">${p}</p></div>${btn}`), 'pay'); $('payT').focus(); };
+  const bought = PACKS[before.pack] ? before.pack : 'p30';
+  const show = (icon, t, p, btn) => { open(payShell(`<div class="offer"><p class="sum"><b>${euros(bought)}</b><span><b>${PACKS[bought].questions} questions</b>Paiement unique</span></p></div>`, `<div class="state">${icon}<h2 id="payT" tabindex="-1">${t}</h2><p role="status">${p}</p></div>${btn}`), 'pay'); $('payT').focus(); };
   const verify = async () => {
     show('<i class="spin big"></i>', 'On vérifie ton paiement…', 'Ça prend quelques secondes.', '');
     for (let i = 0; i < 9; i++) { await refresh().catch(() => {}); if (account.paid > before.paid) { store.set('achat', null); show('<svg class="done" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27l8 8 15-17"/></svg>', 'C’est bon, tes questions sont là', `${account.paid} questions disponibles.`, '<button class="go" id="resume">Reprendre ma discussion</button>'); $('resume').onclick = () => { dlg.close(); $('text').focus(); }; return; } await new Promise((r) => setTimeout(r, 1400)); if (!dlg.open) return; }
@@ -134,7 +142,7 @@ async function paid() {
 }
 async function me() {
   if (!known()) return login();
-  open(`<h2>Mon compte</h2><p>${esc(user.email)}<br>${account.paid ? `${account.paid} questions disponibles` : 'Aucune question payée'}</p><button class="go" id="more">Ajouter 20 questions</button>${user.email.toLowerCase() === ADMIN ? '<a class="alt" id="adm" href="admin/">Panneau admin</a>' : ''}<button class="alt" id="out">Se déconnecter</button><button class="alt" data-close>Fermer</button>`);
+  open(`<h2>Mon compte</h2><p>${esc(user.email)}<br>${account.paid ? `${account.paid} questions disponibles` : 'Aucune question payée'}</p><button class="go" id="more">Ajouter des questions</button>${user.email.toLowerCase() === ADMIN ? '<a class="alt" id="adm" href="admin/">Panneau admin</a>' : ''}<button class="alt" id="out">Se déconnecter</button><button class="alt" data-close>Fermer</button>`);
   $('more').onclick = pay; $('out').onclick = async () => { await sb.auth.signOut(); location.reload(); };
 }
 
@@ -185,7 +193,7 @@ async function ask() {
     }; tick();
   });
   try {
-    const r = await call('tmk-chat', { model: mode, turns: c.turns.map((t) => ({ role: t.role, text: t.text, images: t.images })) }, { signal: ctl.signal });
+    const r = await call('tmk-chat', { turns: c.turns.map((t) => ({ role: t.role, text: t.text, images: t.images })) }, { signal: ctl.signal });
     if (!r.ok || !r.body) code = (await r.json().catch(() => null))?.error ?? 'BUSY';
     else {
       say('Je prépare ma réponse…');
@@ -204,9 +212,9 @@ async function ask() {
   await refresh().catch(() => {});
   if (!on()) return;
   if (!code) { if (!text && ctl.signal.aborted) problem('Réponse arrêtée.', 'Réessayer', ask); return; }
-  if (code === 'LOGIN' || code === 'PAY') { problem(code === 'LOGIN' ? 'Tes questions gratuites sont utilisées.' : 'Tu n’as plus de question.', code === 'LOGIN' ? 'Me connecter' : 'Débloquer 20 questions', pay); pay(); }
+  if (code === 'LOGIN' || code === 'PAY') { problem(code === 'LOGIN' ? (freeAfter ? 'Connecte-toi pour tes questions gratuites suivantes.' : 'Tes questions gratuites sont utilisées.') : 'Tu n’as plus de question.', code === 'LOGIN' ? 'Me connecter' : 'Choisir mon offre', pay); pay(); }
   else if (code === 'ADULT') { waiting = ask; askAdult(); }
-  else if (!text) problem({ SLOW: 'Un peu trop vite.', FULL: 'Les questions gratuites sont épuisées pour aujourd’hui.', BLOCKED: 'Ce compte est suspendu.', NOT_READY: 'TMK n’est pas encore ouvert.', NET: 'Pas de connexion.' }[code] ?? 'TMK est surchargé. Ta question n’a pas été comptée.', code === 'BLOCKED' ? '' : code === 'FULL' ? 'Débloquer' : 'Réessayer', code === 'FULL' ? pay : ask);
+  else if (!text) problem({ SLOW: 'Un peu trop vite.', FULL: 'Les questions gratuites sont épuisées pour aujourd’hui.', BLOCKED: 'Ce compte est suspendu.', STOP: 'Trop de demandes refusées aujourd’hui. Reviens demain.', NOT_READY: 'TMK n’est pas encore ouvert.', NET: 'Pas de connexion.' }[code] ?? 'TMK est surchargé. Ta question n’a pas été comptée.', code === 'BLOCKED' || code === 'STOP' ? '' : code === 'FULL' ? 'Débloquer' : 'Réessayer', code === 'FULL' ? pay : ask);
 }
 async function send() {
   const text = $('text').value.trim();
@@ -286,10 +294,7 @@ $('feed').onclick = (e) => { const b = e.target.closest('button'); if (!b) retur
   if (b.dataset.copy) navigator.clipboard.writeText(c.turns[b.dataset.copy].text).then(() => toast('Copié'), () => toast('Copie refusée'));
   if (b.dataset.say) { if (speechSynthesis.speaking) return speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(c.turns[b.dataset.say].text.replace(/[*_#`>|]/g, '')); u.lang = 'fr-FR'; speechSynthesis.speak(u); }
   if ('again' in b.dataset && !busy) { if (!remaining()) return pay(); c.turns.pop(); save(); paint(); ask(); } };
-$('send').onclick = send; $('mic').onclick = voice; $('me').onclick = me; $('left').onclick = () => (remaining() ? me() : pay()); $('mode').onclick = () => {
-  open(`<h2>Quelle IA répond ?</h2>${Object.keys(MODES).map((k) => `<button class="pick ${k === mode ? 'on' : ''}" data-mode="${k}" aria-pressed="${k === mode}"><b>${MODES[k]}</b>${MODE_INFO[k]}</button>`).join('')}<button class="alt" data-close>Fermer</button>`);
-  dlg.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { mode = b.dataset.mode; store.set('mode', mode); paintSide(); dlg.close(); }; });
-};
+$('send').onclick = send; $('mic').onclick = voice; $('me').onclick = me; $('left').onclick = () => (remaining() ? me() : pay());
 $('photo').onclick = () => $('pick').click(); $('pick').onchange = (e) => { addPhotos(e.target.files); e.target.value = ''; };
 $('shots').onclick = (e) => { const b = e.target.closest('[data-shot]'); if (b) { shots.splice(b.dataset.shot, 1); paintShots(); } };
 $('text').oninput = grow; $('text').onpaste = (e) => { if (e.clipboardData.files.length) { e.preventDefault(); addPhotos(e.clipboardData.files); } };
@@ -301,6 +306,28 @@ $('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComp
   document.addEventListener('keydown', (e) => { if (['PageUp', 'Home'].includes(e.key) && e.target !== $('text')) away(); });
   f.addEventListener('scroll', () => { if (!touching && !follow && f.scrollHeight - f.clientHeight - f.scrollTop < 8) { follow = true; down(); } }, { passive: true });
   $('down').onclick = () => { follow = true; f.scrollTop = 1e9; down(); }; }
+// ── Support : le tchat Tidio de PaceApp, chargé seulement quand on le demande (aucun traceur avant). ──
+const TIDIO = 'https://code.tidio.co/jub5k7agyx478c0qfw044g3bepaackg7.js';
+const Support = {
+  loading: false, opened: false,
+  open() {
+    const t = window.tidioChatApi, b = $('support'); b.classList.remove('new');
+    if (t && this.ready) { this.opened = true; t.show(); t.open(); return; }
+    if (this.loading) return; this.tag?.remove(); this.loading = true; b.setAttribute('aria-busy', 'true'); $('supT').textContent = 'Ouverture…';
+    const s = document.createElement('script'), end = (ok) => { clearTimeout(slow); if (!this.loading) return; this.loading = false; b.removeAttribute('aria-busy'); $('supT').textContent = 'Support'; if (ok) { this.ready = true; this.open(); } else { toast('Le support ne s’ouvre pas. Un bloqueur de publicité peut l’empêcher.'); } };
+    const slow = setTimeout(() => end(false), 15000);
+    // Étiquette « tmk » et e-mail : Samy sait qui écrit et depuis quel site.
+    if (known()) document.tidioIdentify = { distinct_id: user.id, email: user.email };
+    document.addEventListener('tidioChat-ready', () => {
+      const api = window.tidioChatApi; try { api.addVisitorTags?.(['tmk']); } catch { /* facultatif */ }
+      // Fermée, la bulle couvrirait « Envoyer » : on la range, et le bouton signale une réponse.
+      api.on?.('close', () => { this.opened = false; api.hide(); }); api.on?.('messageFromOperator', () => { if (!this.opened) { b.classList.add('new'); toast('Le support t’a répondu.'); } });
+      if (this.loading) end(true); else { this.ready = true; api.hide(); } // prêt trop tard : au prochain appui
+    }, { once: true });
+    this.tag = s; s.src = TIDIO; s.async = true; s.onerror = () => end(false); document.body.append(s);
+  },
+};
+$('support').onclick = () => Support.open();
 paint(); state(); Maj.init();
 session().then(refresh).then(async () => {
   const q = new URLSearchParams(location.search);

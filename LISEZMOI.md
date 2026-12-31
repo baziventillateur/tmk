@@ -1,5 +1,5 @@
 # TMK
-Tchat IA public (tmk.paceapp.fr) : 3 questions gratuites, puis connexion et 5 € les 20 questions. Site statique (GitHub Pages) + Supabase + Venice + Stripe. Sans Lovable.
+Tchat IA public (tmk.paceapp.fr) : 3 questions gratuites, puis connexion et trois offres (2 € les 10, 5 € les 30, 20 € les 200 ; `PACKS` dans core.ts et app.js). Site statique (GitHub Pages) + Supabase + Venice + Stripe. Sans Lovable.
 
 Règles : aucune conversation côté serveur ni dans les journaux ; chaque demande passe par le contrôle de `core.ts` avant la réponse, et un contrôle illisible rend la question ; prix et crédits décidés par le serveur ; le webhook ne traite que `metadata.app = tmk`.
 
@@ -7,6 +7,10 @@ Secrets Supabase : VENICE_API_KEY, TMK_STRIPE_SECRET_KEY, TMK_STRIPE_WEBHOOK_SEC
 
 Base partagée avec Bonplein et Lobby (choix de coût) : tout est préfixé `tmk_`, ne jamais compter ni lire `auth.users` sans passer par `tmk_accounts`. Les réglages Auth (connexion anonyme, modèles d'e-mail, expéditeur) sont communs aux trois sites.
 
-Panneau : `/admin/` (compte administrateur seulement, vérifié en base par `tmk_is_admin`). Consignes modifiables = `tmk_settings.prompt` ; `FIXED_PROMPT` et `JUDGE` (core.ts) restent fixes et affichés en lecture seule, textes lus dans la fonction en ligne.
+Panneau : `/admin/` (compte administrateur seulement, vérifié en base par `tmk_is_admin`). Textes modifiables = `tmk_settings` (prompt, regles, criteres, refus_danger, refus_sexe, refus_mineur) ; `FIXED_PROMPT`, `JUDGE_BASE`, `JUDGE_END` et le message d'aide (core.ts) restent fixes et affichés en lecture seule, textes lus dans la fonction en ligne.
 
 À chaque mise en ligne : augmenter `VERSION` et ajouter une ligne à `VERSIONS` (app.js), mettre le même numéro dans les `?v=` de index.html et admin/index.html, et donner le numéro à Samy. Les pages ouvertes lisent ce `?v=` pour proposer « Mettre à jour ».
+
+Anti-abus (0006) : 1re question sans compte, 2 suivantes avec e-mail ; mêmes compteurs par connexion, par navigateur et par boîte aux lettres (`tmk_free_left`) ; adresses jetables dans `tmk_throwaway`. Webhook Stripe à abonner à : checkout.session.completed, checkout.session.async_payment_succeeded, charge.refunded, charge.dispute.created.
+
+Support : Tidio (même compte que PaceApp), chargé au clic seulement, visiteurs étiquetés « tmk ».

@@ -15,5 +15,16 @@ Deno.serve(async (req) => {
       if (error) return new Response("retry", { status: 500 });
     }
   }
+  // Remboursement total ou litige bancaire : on retire les questions restantes de l'achat.
+  if (event.type === "charge.refunded" || event.type === "charge.dispute.created") {
+    const c = event.data.object as Stripe.Charge | Stripe.Dispute;
+    const pi = typeof c.payment_intent === "string" ? c.payment_intent : c.payment_intent?.id;
+    if (pi && (event.type === "charge.dispute.created" || (c as Stripe.Charge).refunded)) {
+      try {
+        const s = (await stripe.checkout.sessions.list({ payment_intent: pi, limit: 1 })).data[0];
+        if (s?.metadata?.app === "tmk") { const { error } = await db.rpc("tmk_refund", { p_session: s.id }); if (error) throw error; }
+      } catch { return new Response("retry", { status: 500 }); }
+    }
+  }
   return new Response("ok");
 });

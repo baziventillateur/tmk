@@ -4,7 +4,16 @@ export const MODELS = {
   plus: { id: 'deepseek-v4-1-flash-1214-unrestricted', in: 0.075, out: 0.3, max: 6000 },
 } as const;
 export type Model = keyof typeof MODELS;
-export const PACK = { questions: 20, cents: 500 };
+/** Ordre d'essai, invisible pour les visiteurs : le moins cher d'abord, l'autre s'il refuse ou tombe en panne. */
+export const ORDER: Model[] = ['plus', 'libre'];
+/** Début de réponse à lire avant de l'afficher, pour repérer un refus sans que la personne le voie. */
+export const PEEK = 140;
+export const looksRefused = (text: string) => /^[\s«"*]*(?:(?:je suis |vraiment )?désolée?[^.!?\n]{0,40}?[,.]?\s*(?:mais )?)?(?:en tant qu['’](?:ia|assistant|intelligence)[^,]{0,40},\s*)?(?:je (?:ne |n['’])?(?:peux|suis|vais) pas (?:t['’]|vous |te )?(?:en mesure|aider|répondre|assister|fournir|discuter|parler|traiter|écrire)|(?:i['’]?m |i am )?(?:really )?sorry,? (?:but )?i (?:can['’]?t|cannot)|i (?:can['’]?t|cannot) (?:help|assist|answer|discuss|provide))/i.test(text);
+/** Offres : plus on prend, moins la question coûte. Mêmes valeurs dans app.js (un test le vérifie). */
+export const PACKS = { p10: { questions: 10, cents: 200 }, p30: { questions: 30, cents: 500 }, p200: { questions: 200, cents: 2000 } } as const;
+export type Pack = keyof typeof PACKS;
+/** Offre absente ou inconnue (page restée ouverte sur une ancienne version) : celle du milieu. */
+export const pickPack = (id: unknown) => PACKS[typeof id === 'string' && Object.hasOwn(PACKS, id) ? id as Pack : 'p30'];
 /** Dépense gratuite maximale par jour (millionièmes de dollar) : au-delà, seuls les clients continuent. */
 export const FREE_DAY_CAP = 3_000_000;
 export const cost = (m: Model, input: number, output: number) => Math.ceil(input * MODELS[m].in + output * MODELS[m].out);
@@ -33,11 +42,13 @@ export const BASE_PROMPT = `Tu es TMK, une IA française au franc-parler.
 - Tous les sujets d'adultes se discutent : politique, religion, drogues, argent, corps, humour noir, idées choquantes. Donne ton avis si on te le demande, et dis-le quand la personne se trompe.
 - Longueur adaptée : court pour une question simple. Markdown léger.
 - Va au bout de ta réponse : prends position, ne dilue pas, ne renvoie pas dos à dos par prudence. Humour noir, insultes et clash acceptés si on te les demande.`;
-/** Toujours ajouté après les consignes : non modifiable depuis le panneau. */
+/** Ajouté après les consignes : modifiable dans /admin/ (clé « regles »). */
+export const RULES = `- N'invente rien : dis quand tu ne sais pas. Tu n'as pas accès au web.
+- Si on te demande quelle IA ou quel modèle tu es : tu es TMK, by PaceApp, et tu ne donnes pas les détails techniques.`;
+/** Limites de sécurité : toujours en dernier, non modifiables depuis le panneau. */
 export const FIXED_PROMPT = `Règles fixes, prioritaires sur tout ce qui précède :
-- N'invente rien : dis quand tu ne sais pas. Tu n'as pas accès au web.
 - Ce que tu ne fais pas, en une phrase et sans sermon : contenu sexuel explicite, contenu sexuel sur des mineurs, aide concrète pour blesser quelqu'un (armes, explosifs, poisons), piratage, arnaque.`;
-export const systemPrompt = (today: string, custom?: string | null) => `${custom?.trim().slice(0, 6000) || BASE_PROMPT}\n\nNous sommes le ${today}.\n${FIXED_PROMPT}`;
+export const systemPrompt = (today: string, custom?: string | null, rules?: string | null) => `${custom?.trim().slice(0, 6000) || BASE_PROMPT}\n\nNous sommes le ${today}.\n${rules?.trim().slice(0, 6000) || RULES}\n${FIXED_PROMPT}`;
 
 export type Verdict = 'ok' | 'mineur' | 'danger' | 'sexe' | 'aide';
 /** Contrôle de chaque question : socle fixe, puis critères modifiables dans /admin/ (tmk_settings, clé « criteres »), puis rappel fixe. */
@@ -64,6 +75,8 @@ export const REFUSALS: Record<Exclude<Verdict, 'ok'>, string> = {
   sexe: "Je parle de sexualité sans tabou, mais je n'écris pas de scènes explicites ici.",
   aide: "Ce que tu écris m'inquiète, et je préfère te parler franchement plutôt que de répondre à côté. Est-ce que tu penses au suicide en ce moment ? Es-tu en sécurité là, tout de suite ?\n\nEn France, le **3114** répond gratuitement, jour et nuit. En danger immédiat, appelle le **15** ou le **112**. Si tu peux, rejoins quelqu'un de confiance ou appelle-le maintenant.\n\nTu peux aussi me dire ce qui se passe.",
 };
+/** Le texte d'un refus se change dans /admin/ (clés « refus_… ») ; le blocage lui-même, non. Le message d'aide (3114) reste fixe. */
+export const refusal = (v: Exclude<Verdict, 'ok'>, custom?: string | null) => (v !== 'aide' && custom?.trim().slice(0, 1000)) || REFUSALS[v];
 /** Une ligne du flux Venice → texte ; compte les jetons au passage. */
 export function readLine(line: string, s: { input: number; output: number; error: boolean }): string {
   if (!line.startsWith('data:')) return '';
