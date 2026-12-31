@@ -155,7 +155,7 @@ async function ask() {
       for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); const p = buf.split('\n\n'); buf = p.pop(); for (const x of p) { let e; try { e = JSON.parse(x.slice(6)); } catch { continue; } if (e.t === 'text') text += e.v; else if (e.t === 'error') code = e.code; else if (e.t === 'done') cut = !!e.cut; } }
     }
   } catch { if (!ctl.signal.aborted) code = 'NET'; }
-  net = true; timers.forEach(clearTimeout); const turn = { role: 'assistant', text, ...(cut || code === 'NET' ? { cut: true } : {}) };
+  net = ctl.received = true; timers.forEach(clearTimeout); const turn = { role: 'assistant', text, ...(cut || code === 'NET' ? { cut: true } : {}) };
   if (text) { c.turns.push(turn); save(); } // gardé dès la fin du réseau, même si l'animation continue
   await display;
   busy = null; $('send').innerHTML = ARROW; $('send').setAttribute('aria-label', 'Envoyer'); state(); down();
@@ -171,8 +171,9 @@ async function ask() {
   else if (!text) problem({ SLOW: 'Un peu trop vite.', FULL: 'Les questions gratuites sont épuisées pour aujourd’hui.', NOT_READY: 'TMK n’est pas encore ouvert.', NET: 'Pas de connexion.' }[code] ?? 'TMK est surchargé. Ta question n’a pas été comptée.', code === 'FULL' ? 'Débloquer' : 'Réessayer', code === 'FULL' ? pay : ask);
 }
 async function send() {
-  if (busy) return busy.abort();
-  const text = $('text').value.trim(); if (!text && !shots.length) return;
+  const text = $('text').value.trim();
+  if (busy) { const next = busy.received && (text || shots.length); busy.abort(); if (!next) return; while (busy) await new Promise((r) => setTimeout(r, 20)); } // réponse déjà reçue : on l'affiche en entier et la nouvelle question part
+  if (!text && !shots.length) return;
   if (!account.adult_at) { waiting = send; return askAdult(); }
   if (!remaining()) return pay();
   if (!chat()) { id = crypto.randomUUID(); chats.unshift({ id, title: (text || 'Photo').replace(/\s+/g, ' ').slice(0, 48), turns: [] }); }
@@ -229,7 +230,7 @@ $('send').onclick = send; $('mic').onclick = voice; $('me').onclick = me; $('lef
 $('photo').onclick = () => $('pick').click(); $('pick').onchange = (e) => { addPhotos(e.target.files); e.target.value = ''; };
 $('shots').onclick = (e) => { const b = e.target.closest('[data-shot]'); if (b) { shots.splice(b.dataset.shot, 1); paintShots(); } };
 $('text').oninput = grow; $('text').onpaste = (e) => { if (e.clipboardData.files.length) { e.preventDefault(); addPhotos(e.clipboardData.files); } };
-$('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); if (!busy) send(); } };
+$('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); if (!busy || busy.received) send(); } };
 
 { const f = $('feed'), away = () => { if (busy) { follow = false; down(); } };
   f.addEventListener('touchstart', () => { touching = true; }, { passive: true }); f.addEventListener('touchmove', away, { passive: true }); for (const t of ['touchend', 'touchcancel']) f.addEventListener(t, () => { touching = false; });
