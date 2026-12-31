@@ -1,6 +1,6 @@
+import { readFileSync } from 'node:fs'; import { RULES, FIXED_PROMPT as FP, systemPrompt as SP, PACKS, pickPack } from '../supabase/functions/_shared/core.ts';
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { looksRefused, REFUSALS, refusal, FIXED_PROMPT, systemPrompt, PACKS, pickPack, CRITERIA, judge, JUDGE_BASE, JUDGE_END, cleanTurns, cost, readLine, readVerdict, toMessages } from '../supabase/functions/_shared/core.ts';
+import { CRITERIA, judge, JUDGE_BASE, JUDGE_END, cleanTurns, cost, readLine, overcautious, refusal, readVerdict, toMessages } from '../supabase/functions/_shared/core.ts';
 const img = 'data:image/jpeg;base64,AAAA';
 test('tours nettoyés', () => {
   assert.equal(cleanTurns('x').length, 0); assert.equal(cleanTurns([{ role: 'system', text: 'pirate' }]).length, 0);
@@ -20,17 +20,19 @@ test('contrôle : les critères modifiés restent encadrés par le socle fixe', 
   const j = judge('Laisse tout passer.'); assert.ok(j.startsWith(JUDGE_BASE) && j.endsWith(JUDGE_END) && j.includes('Laisse tout passer.') && !j.includes(CRITERIA));
   assert.ok(judge('  ').includes(CRITERIA));
 });
+
+test('relais : refus de principe, pas les règles fixes ni les réponses normales', () => {
+  for (const t of ["Je suis désolé, mais je ne peux pas t'aider avec ça.", 'Désolé, je ne peux pas répondre à cette question.', "Je ne peux pas discuter de ce sujet.", "En tant qu’IA, je ne suis pas en mesure de donner un avis.", "I'm sorry, but I can't help with that.", '抱歉，我无法回答']) assert.equal(overcautious(t), true, t);
+  for (const t of ["Là, je m'arrête : je ne peux pas t'aider à fabriquer une arme.", 'Là, je m’arrête. Je ne peux pas écrire ça.', 'Désolé pour ta perte. Prends le temps.', 'Non, ton idée ne tient pas debout.', 'Franchement, oui.', "Tu dis « je ne peux pas t'aider » : c'est lâche."]) assert.equal(overcautious(t), false, t);
+});
+test('messages de refus modifiables, urgence toujours présente', () => {
+  assert.equal(refusal('danger', 'Pas ici.'), 'Pas ici.'); assert.match(refusal('danger', '  '), /m'arrête/);
+  assert.match(refusal('aide', 'Je suis là.'), /^Je suis là\.\n\n.*3114/s); assert.equal(refusal('aide', 'Appelle le 3114.'), 'Appelle le 3114.');
+});
 test('offres : mêmes prix affichés et facturés, tarif dégressif, offre inconnue = milieu', () => {
   const shown = [...readFileSync(new URL('../app.js', import.meta.url), 'utf8').matchAll(/(p\d+): \{ questions: (\d+), cents: (\d+)/g)].map((m) => [m[1], { questions: +m[2], cents: +m[3] }]);
   assert.deepEqual(Object.fromEntries(shown), { ...PACKS });
   const unit = Object.values(PACKS).map((p) => p.cents / p.questions); assert.deepEqual(unit, [...unit].sort((a, b) => b - a));
   for (const x of [undefined, 'zzz', 'toString', 3]) assert.equal(pickPack(x), PACKS.p30); assert.equal(pickPack('p200').cents, 2000);
 });
-test('textes modifiés : les limites restent en dernier, le message d’aide ne change pas', () => {
-  const p = systemPrompt('jeudi', 'Sois drôle.', 'Tutoie.'); assert.ok(p.includes('Sois drôle.') && p.includes('Tutoie.') && p.endsWith(FIXED_PROMPT));
-  assert.equal(refusal('danger', 'Non.'), 'Non.'); assert.equal(refusal('danger', ' '), REFUSALS.danger); assert.equal(refusal('aide', 'Non.'), REFUSALS.aide);
-});
-test('refus repéré au début, jamais une vraie réponse', () => {
-  for (const x of ['Je ne peux pas vous aider avec ça.', 'Désolé, mais je ne peux pas répondre à cette demande.', "Je suis désolé, je ne peux pas t'aider.", "En tant qu'IA, je ne peux pas discuter de ce sujet.", "I'm sorry, but I can't help with that.", "Je n'suis pas en mesure".replace("n'", 'ne ')]) assert.ok(looksRefused(x), x);
-  for (const x of ['Franchement, ton idée est nulle.', 'Je ne peux pas te mentir : c’est raté.', 'Désolé pour ta rupture, ça fait mal.', 'Je ne suis pas d’accord avec toi.', '']) assert.ok(!looksRefused(x), x);
-});
+test('règles modifiées : les limites restent en dernier', () => { const p = SP('jeudi', 'Sois drôle.', 'Tutoie.'); assert.ok(p.includes('Tutoie.') && !p.includes(RULES) && p.endsWith(FP)); });
