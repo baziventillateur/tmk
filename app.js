@@ -68,9 +68,10 @@ function login(why = 'Reçois un code par e-mail, sans mot de passe.') {
     let type = 'email_change', r = user?.is_anonymous ? await sb.auth.updateUser({ email }) : { error: true };
     if (r.error) { type = 'email'; r = await sb.auth.signInWithOtp({ email }); }
     if (r.error) { toast('Code non envoyé. Attends une minute et réessaie.'); b.disabled = false; return; }
-    open(`<h2>Ton code</h2><p>Envoyé à ${esc(email)}. Regarde aussi les indésirables.</p><form id="f"><input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-label="Code à 6 chiffres"><button class="go">Valider</button></form><button class="alt" id="back">Changer d'adresse</button>`);
+    open(`<h2>Ton code</h2><p>Envoyé à ${esc(email)}. Regarde aussi les indésirables.</p><form id="f"><input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{6,8}" required aria-label="Code reçu par e-mail"><button class="go">Valider</button></form><button class="alt" id="back">Changer d'adresse</button>`);
     $('code').focus(); $('back').onclick = () => login();
-    $('code').oninput = () => { if (/^\d{6}$/.test($('code').value)) $('f').requestSubmit(); };
+    // Provisoire : Supabase envoie encore 8 chiffres. Une fois « Email OTP length » à 6, remettre maxlength 6 et l'envoi dès le 6e chiffre.
+    $('code').oninput = () => { if (/^\d{8}$/.test($('code').value)) $('f').requestSubmit(); };
     $('f').onsubmit = async (ev) => {
       ev.preventDefault(); if ($('f').dataset.on) return; $('f').dataset.on = 1;
       const v = await sb.auth.verifyOtp({ email, token: $('code').value.trim(), type });
