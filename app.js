@@ -2,13 +2,14 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.15';
-import { dictee } from './voix.js?v=1.15';
-import { Hist } from './historique.js?v=1.15';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.16';
+import { dictee } from './voix.js?v=1.16';
+import { Hist } from './historique.js?v=1.16';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js, voix.js et historique.js.
-const VERSION = '1.15';
+const VERSION = '1.16';
 const VERSIONS = [
+  ['1.16', '31/12/2026 20:25', '10 questions gratuites pour découvrir TMK : la première tout de suite, les autres avec ton e-mail'],
   ['1.15', '31/12/2026 20:05', 'Tes discussions et tes photos te suivent sur tous tes appareils quand tu es connecté'],
   ['1.14', '31/12/2026 19:35', 'Dictée en direct : tes mots s’affichent pendant que tu parles, avec l’onde de ta voix, puis ils sont corrigés'],
   ['1.13', '31/12/2026 18:48', 'TMK s’installe comme une appli, avec notifications et présentation. L’équipe peut relire les échanges, sans ton nom'],
@@ -45,7 +46,8 @@ function paintSide() {
   $('list').innerHTML = chats.map((c) => `<div class="it ${c.id === id ? 'on' : ''}"><button data-open="${esc(c.id)}">${esc(c.title)}</button><button class="ic" data-del="${esc(c.id)}" aria-label="Supprimer ${esc(c.title)}">✕</button></div>`).join('');
   $('hint').textContent = `${known() && !Hist.coupe ? 'Ton historique te suit sur tous tes appareils.' : 'Ton historique reste sur cet appareil.'} L’équipe peut lire les échanges, sans ton nom.`; $('me').textContent = known() ? user.email : 'Se connecter'; $('admin').hidden = !known() || user.email.toLowerCase() !== ADMIN;
   const pill = $('left'), was = pill.textContent;
-  const n = remaining(); pill.hidden = !account.paid && free === null; $('left').textContent = account.paid ? `${n} question${n > 1 ? 's' : ''}` : n ? `${n} gratuite${n > 1 ? 's' : ''}` : 'Débloquer';
+  // Sans compte, on annonce le total offert : la première tout de suite, les autres avec l'e-mail.
+  const n = account.paid || remaining() + (known() ? 0 : freeAfter); pill.hidden = !account.paid && free === null; $('left').textContent = account.paid ? `${n} question${n > 1 ? 's' : ''}` : n ? `${n} gratuite${n > 1 ? 's' : ''}` : 'Débloquer';
   pill.classList.toggle('hot', !n); if (was && was !== pill.textContent) { pill.classList.remove('hit'); void pill.offsetWidth; pill.classList.add('hit'); }
   $('title').textContent = chat()?.title ?? 'TMK, l’IA débridée';
 }
