@@ -22,3 +22,5 @@ Appli : `sw.js` (cache, notifications), `bienvenue.js` (installation, notificati
 Dictée : `voix.js`, trois façons selon l'appareil (mots du navigateur + enregistrement, mots du navigateur seuls, petits passages transcrits). Le choix est retenu dans `localStorage` `tmk.micro`. `tmk-voice` transcrit le son ou remet au propre un texte dicté.
 
 Historique : `historique.js` + `tmk_chats` + espace privé `tmk-photos`. Synchronisé pour les comptes par e-mail ; en cas de changements différents sur deux appareils, les deux versions sont gardées.
+
+Provenance : lien `https://tmk.paceapp.fr/?de=nom` → `tmk_visit` → « D'où viennent les gens » dans l'admin.

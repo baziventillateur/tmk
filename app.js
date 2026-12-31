@@ -2,24 +2,21 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.16';
-import { dictee } from './voix.js?v=1.16';
-import { Hist } from './historique.js?v=1.16';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.17';
+import { dictee } from './voix.js?v=1.17';
+import { Hist } from './historique.js?v=1.17';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js, voix.js et historique.js.
-const VERSION = '1.16';
+const VERSION = '1.17';
 const VERSIONS = [
-  ['1.16', '31/12/2026 20:25', '10 questions gratuites pour découvrir TMK : la première tout de suite, les autres avec ton e-mail'],
+  ['1.17', '31/12/2026 20:50', 'Petites améliorations'],
+  ['1.16', '31/12/2026 20:25', 'Le nombre de questions gratuites est affiché dès l’arrivée'],
   ['1.15', '31/12/2026 20:05', 'Tes discussions et tes photos te suivent sur tous tes appareils quand tu es connecté'],
   ['1.14', '31/12/2026 19:35', 'Dictée en direct : tes mots s’affichent pendant que tu parles, avec l’onde de ta voix, puis ils sont corrigés'],
   ['1.13', '31/12/2026 18:48', 'TMK s’installe comme une appli, avec notifications et présentation. L’équipe peut relire les échanges, sans ton nom'],
   ['1.12', '31/12/2026 18:33', 'Conditions de vente et mentions légales complétées'],
   ['1.11', '31/12/2026 18:10', 'Petites améliorations d’affichage'],
   ['1.10', '31/12/2026 18:15', 'Petites améliorations du contrôle des questions'],
-  ['1.09', '31/12/2026 18:05', 'Trois offres au choix, un bouton Support et des questions gratuites mieux protégées'],
-  ['1.08', '31/12/2026 18:00', 'Réponses plus libres et plus fiables'],
-  ['1.07', '31/12/2026 17:55', 'Nouveau style : deux couleurs, plus de relief, animations au toucher ; accueil redessiné'],
-  ['1.06', '31/12/2026 17:40', 'Nouvel écran de paiement, plus clair et plus rassurant ; TMK devient « by PaceApp »'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -40,6 +37,10 @@ const known = () => user && !user.is_anonymous && user.email;
 let free = null, freeAfter = 0;
 const remaining = () => account.paid || (free ?? 1);
 async function freeLeft() { if (!user) return; const r = await call('tmk-chat', { etat: true }).catch(() => null), d = r?.ok ? await r.json().catch(() => null) : null; if (d && Number.isInteger(d.libres)) { free = d.libres; freeAfter = d.ensuite; } }
+
+// Provenance (« ?de=snap ») : gardée 30 jours sur l'appareil, puis notée une seule fois au premier passage.
+{ const q = new URLSearchParams(location.search), d = (q.get('de') || q.get('utm_source') || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); if (d && !store.get('source', null)) store.set('source', { d, le: Date.now() }); if (q.has('de')) { q.delete('de'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '')); } }
+async function origine() { const o = store.get('source', null); if (!o || !user || o.pour === user.id) return; if (Date.now() - o.le > 30 * 864e5) return store.set('source', null); const { error } = await sb.rpc('tmk_visit', { p_source: o.d }); if (!error) store.set('source', { ...o, pour: user.id }); }
 
 // ── Affichage ──
 function paintSide() {
@@ -103,7 +104,7 @@ function login(why = 'Reçois un code par e-mail, sans mot de passe.') {
       if (v.error) { delete $('f').dataset.on; toast('Code incorrect ou expiré.'); $('code').select(); return; }
       user = v.data.user ?? (await sb.auth.getUser()).data.user; await refresh();
       if (!account.adult_at) { await sb.rpc('tmk_adult'); await refresh(); }
-      dlg.close(); Hist.sync(true); if (!remaining()) pay(); else toast('Tu es connecté.');
+      dlg.close(); origine().catch(() => {}); Hist.sync(true); if (!remaining()) pay(); else toast('Tu es connecté.');
     };
   };
 }
@@ -367,7 +368,7 @@ Hist.init({ sb, store, save, nus, known, user: () => user, chats: () => chats, o
   paint: (ids) => { if (busy || (ids && id && !ids.includes(id)) || (ids && !id && $('feed').querySelector('.hello'))) paintSide(); else paint(); } });
 paintApp();
 paint(); state(); Maj.init(); offer().catch(() => {});
-session().then(refresh).then(async () => {
+session().then(() => { origine().catch(() => {}); }).then(refresh).then(async () => {
   const q = new URLSearchParams(location.search);
   if (q.has('annule')) { history.replaceState(null, '', '/'); const o = store.get('achat', null); if (o?.id && chats.some((c) => c.id === o.id)) go(o.id); store.set('achat', null); toast('Paiement annulé. Rien n’a été débité.'); }
   if (q.has('appli')) history.replaceState(null, '', '/');

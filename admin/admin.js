@@ -32,6 +32,10 @@ function buys() {
   const list = allBuys ? data.achats : data.achats.slice(0, 5);
   return `<section><h2>Achats</h2>${list.map((a) => `<div class="buy"><span>${esc(a.email)}</span><b>${a.refunded ? `<s>${euro(a.amount_cents)}</s>` : euro(a.amount_cents)}</b><small>${a.questions} questions${a.refunded ? ', remboursé' : ''}</small><small>${day(a.created_at)}</small></div>`).join('') || '<p class="empty">Aucun achat pour le moment. Ils apparaîtront ici dès que Stripe sera branché.</p>'}${data.achats.length > 5 ? `<button class="more" id="allBuys">${allBuys ? 'Réduire' : `Tout voir (${data.achats.length})`}</button>` : ''}</section>`;
 }
+let from = [], fromAll = false; const NAMES = { '': 'Direct', snap: '👻 Snapchat', tiktok: '🎵 TikTok', insta: '📸 Instagram', facebook: '📘 Facebook', whatsapp: '💬 WhatsApp', mail: '✉️ E-mail' };
+const srcName = (s) => { const [a, ...b] = s.split('-'); return NAMES[a] ? NAMES[a] + (b.length ? ` · ${b.join('-')}` : '') : s; };
+// Provenance : de l'arrivée au paiement, une ligne par lien.
+const fromBox = () => `<section><h2>D'où viennent les gens</h2><p class="note">Un lien par pub : écris un nom court, copie, colle dans ta pub.</p><div class="tool"><input id="srcN" maxlength="40" placeholder="snap-video1" aria-label="Nom du lien" autocapitalize="off"><button class="btn" id="srcC">Copier le lien</button></div>${from.length ? `<div class="src"><div class="h"><span>Lien</span><span>Arrivés</span><span>Essais</span><span>Inscrits</span><span>Payé</span></div>${(fromAll ? from : from.slice(0, 5)).map((s) => `<div><span>${esc(srcName(s.source))}</span><b>${s.arrives}</b><span>${s.essais}</span><span>${s.inscrits}</span><span>${euro(s.cents)}</span></div>`).join('')}</div>${from.length > 5 ? `<button class="more" id="srcAll">${fromAll ? 'Réduire' : `Tout voir (${from.length})`}</button>` : ''}` : '<p class="empty">Personne pour le moment.</p>'}</section>`;
 const hour = (d) => { const x = new Date(d), t = x.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); return x.toDateString() === new Date().toDateString() ? t : `${day(d)}, ${t}`; };
 const WHY = { danger: 'Bloquée : danger', sexe: 'Bloquée : porno', mineur: 'Bloquée : mineur', aide: 'Message d’aide' };
 // Journal : une ligne par question, la réponse s'ouvre d'un appui. 8 lignes, puis « Tout voir ».
@@ -72,13 +76,13 @@ function textBoxes() {
     <section><h2>Consignes de l'IA</h2><p class="note">Comment TMK répond. Trois textes, lus dans cet ordre.</p>${['prompt', 'regles', 'fixe'].map(box).join('')}${lock('regles')}</section>` + `<section><h2>Messages de refus</h2><p class="note">Ce que TMK écrit quand il bloque. Mets tes propres mots.</p>${Object.entries(MSG).map(([k, [title, note]]) => fold(k, title, note, 1500)).join('')}</section>`;
 }
 function paint() {
-  $('page').innerHTML = summary() + `<section><h2>Inscrits</h2><div class="tool"><input id="q" type="search" placeholder="Chercher un e-mail" aria-label="Chercher un e-mail" value="${esc(query)}"><select id="sort" aria-label="Trier">${[['last_at', 'Récents'], ['cout', 'Coût IA'], ['asked', 'Questions'], ['cents', 'Payé']].map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="users">${userRows()}</div></section>` + logBox() + buys() + pushBox() + textBoxes(); sync();
+  $('page').innerHTML = summary() + fromBox() + `<section><h2>Inscrits</h2><div class="tool"><input id="q" type="search" placeholder="Chercher un e-mail" aria-label="Chercher un e-mail" value="${esc(query)}"><select id="sort" aria-label="Trier">${[['last_at', 'Récents'], ['cout', 'Coût IA'], ['asked', 'Questions'], ['cents', 'Payé']].map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="users">${userRows()}</div></section>` + logBox() + buys() + pushBox() + textBoxes(); sync();
 }
 const gate = (t, link = 'Ouvrir TMK et me connecter') => { $('page').innerHTML = `<section><h2>Accès réservé</h2><p class="note">${esc(t)}</p><a class="btn" style="display:inline-block;text-decoration:none;color:inherit" href="../">${link}</a></section>`; };
 async function load() {
   const { data: s } = await sb.auth.getSession();
   if (!s.session || s.session.user.is_anonymous) return gate('Connecte-toi d’abord sur TMK avec ton adresse d’administrateur, puis reviens ici.');
-  const [p, x, r, g, n] = await Promise.all([sb.rpc('tmk_panel'), sb.rpc('tmk_panel_texts'), fetch(`${SUPABASE_URL}/functions/v1/tmk-chat`, { method: 'POST', body: '{"admin":"textes"}', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s.session.access_token}`, 'Content-Type': 'application/json' } }).then((x) => x.ok ? x.json() : null).catch(() => null), sb.rpc('tmk_panel_log', { p_blocked: logBad, p_find: logFind, p_limit: logAll ? 300 : 9 }), edge('tmk-push', { panneau: true })]); push = n ?? push;
+  const [p, x, r, g, n, f] = await Promise.all([sb.rpc('tmk_panel'), sb.rpc('tmk_panel_texts'), fetch(`${SUPABASE_URL}/functions/v1/tmk-chat`, { method: 'POST', body: '{"admin":"textes"}', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s.session.access_token}`, 'Content-Type': 'application/json' } }).then((x) => x.ok ? x.json() : null).catch(() => null), sb.rpc('tmk_panel_log', { p_blocked: logBad, p_find: logFind, p_limit: logAll ? 300 : 9 }), edge('tmk-push', { panneau: true }), sb.rpc('tmk_panel_sources')]); push = n ?? push; if (!f.error) from = f.data ?? [];
   if (p.error) { if (/FORBIDDEN/.test(p.error.message)) return gate('Ce compte n’est pas administrateur.'); if (data) return toast('Actualisation impossible. Vérifie ta connexion.'); return gate('Le panneau ne répond pas. Vérifie ta connexion, puis recharge la page.', 'Retour à TMK'); }
   data = p.data; if (!g.error) log = g.data; if (!x.error) saved = x.data; texts = r ?? texts; paint();
 }
@@ -96,7 +100,9 @@ $('page').addEventListener('toggle', (e) => { const m = e.target.dataset?.key; i
   const u = e.target.dataset?.user; if (u) open = e.target.open ? u : open === u ? null : open; }, true);
 $('page').addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return; const id = b.closest('[data-user]')?.dataset.user;
-  if (b.id === 'allUsers') { all = !all; $('users').innerHTML = userRows(); }
+  if (b.id === 'srcC') { const n = $('srcN').value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); if (!n) return toast('Écris un nom, par exemple snap-video1.'); const l = `https://tmk.paceapp.fr/?de=${n}`; navigator.clipboard.writeText(l).then(() => toast(`Copié : ${l}`), () => toast(l)); }
+  else if (b.id === 'srcAll') { fromAll = !fromAll; paint(); }
+  else if (b.id === 'allUsers') { all = !all; $('users').innerHTML = userRows(); }
   else if (b.dataset.push) {
     const essai = b.dataset.push === 'essai', { titre, texte } = pushDraft; if (!titre.trim() || !texte.trim()) return toast('Écris un titre et un message.');
     if (!essai && !sure(b, `Confirmer : ${push.appareils} appareil${push.appareils > 1 ? 's' : ''}`)) return;
