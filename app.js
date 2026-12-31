@@ -7,6 +7,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
 const ADMIN = 'baziventillateur@gmail.com';
 const MODES = { libre: 'Libre', plus: 'DeepSeek' };
+const MODE_INFO = { libre: 'Le modèle « sans censure » de TMK. Choix de départ.', plus: 'Un modèle chinois, en version sans restriction. Une autre façon de répondre.' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const md = (t) => DOMPurify.sanitize(marked.parse(t, { breaks: true }), { FORBID_TAGS: ['img', 'style', 'form', 'input', 'iframe', 'video', 'audio'], FORBID_ATTR: ['style'] });
 DOMPurify.addHook('afterSanitizeAttributes', (n) => { if (n.tagName === 'A') { n.target = '_blank'; n.rel = 'noopener noreferrer'; } });
@@ -25,11 +26,12 @@ function paintSide() {
   $('list').innerHTML = chats.map((c) => `<div class="it ${c.id === id ? 'on' : ''}"><button data-open="${c.id}">${esc(c.title)}</button><button class="ic" data-del="${c.id}" aria-label="Supprimer ${esc(c.title)}">✕</button></div>`).join('');
   $('me').textContent = known() ? user.email : 'Se connecter';
   const n = remaining(); $('left').textContent = account.paid ? `${n} question${n > 1 ? 's' : ''}` : n ? `${n} gratuite${n > 1 ? 's' : ''}` : 'Débloquer';
-  $('mode').textContent = MODES[mode]; $('title').textContent = chat()?.title ?? 'TMK, l’IA débridée';
+  $('mode').textContent = MODES[mode] + ' ▾'; $('title').textContent = chat()?.title ?? 'TMK, l’IA débridée';
 }
+const toolsHtml = (t, i, last) => `<button data-copy="${i}">Copier</button><button data-say="${i}">Écouter</button>${last ? '<button data-again>Refaire</button>' : ''}${t.cut ? '<span>Réponse coupée</span>' : ''}`;
 function turnHtml(t, i, last) {
   if (t.role === 'user') return `<div class="u">${(t.images ?? []).map((s) => `<img src="${esc(s)}" alt="Photo envoyée">`).join('')}${!t.images && t.photos ? `<small>📷 ${t.photos} photo${t.photos > 1 ? 's' : ''}</small>` : ''}${t.text ? `<div class="b">${esc(t.text)}</div>` : ''}</div>`;
-  return `<div><div class="a">${md(t.text)}</div><div class="tools"><button data-copy="${i}">Copier</button><button data-say="${i}">Écouter</button>${last ? '<button data-again>Refaire</button>' : ''}</div></div>`;
+  return `<div><div class="a">${md(t.text)}</div><div class="tools">${toolsHtml(t, i, last)}</div></div>`;
 }
 function paint() {
   paintSide(); const c = chat();
@@ -99,26 +101,74 @@ async function admin(_, all = false) {
 }
 
 // ── Question ──
+const ARROW = '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>', STOP = '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" fill="currentColor"/></svg>';
+const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+/** Texte encore partiel : ni titre fantôme, ni étoiles de gras visibles. */
+const tidy = (s) => { s = s.replace(/\n[ \t]*([-=*+#>]+|\d+[.)])[ \t]*$/, ''); return s.split('```').length % 2 && s.split('**').length % 2 === 0 ? s.trimEnd() + '**' : s; };
+/** Chaque mot apparaît en fondu ; son heure de naissance évite tout clignotement quand le texte est redessiné. */
+function fade(el, born, now) {
+  const w = document.createTreeWalker(el, 4), nodes = []; while (w.nextNode()) nodes.push(w.currentNode); let k = 0;
+  for (const n of nodes) {
+    const f = document.createDocumentFragment(); let hit = false;
+    for (const p of n.data.split(/(\s+)/)) { if (!p) continue; const age = p.trim() ? now - (born[k++] ??= now) : 999; if (age < 180) { const s = document.createElement('span'); s.className = 'w'; s.style.animationDelay = -age + 'ms'; s.textContent = p; f.append(s); hit = true; } else f.append(p); }
+    if (hit) n.replaceWith(f);
+  }
+}
+// Le fil suit la réponse tant que la personne n'a pas remonté elle-même.
+let follow = true, touching = false;
+const down = () => $('down').classList.toggle('on', !follow && !!busy);
+function trail() { const f = $('feed'), gap = f.scrollHeight - f.clientHeight - f.scrollTop; if (follow && gap > 0) f.scrollTop += calm() ? gap : Math.ceil(gap * .25); down(); }
+
 async function ask() {
   const c = chat(); if (!c || busy) return;
-  busy = new AbortController(); $('send').innerHTML = '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" fill="currentColor"/></svg>'; $('send').setAttribute('aria-label', 'Arrêter'); $('send').disabled = false;
-  const el = document.createElement('div'); el.className = 'a'; el.innerHTML = '<span class="wait" role="status" aria-label="TMK réfléchit"><i></i><i></i><i></i></span>'; $('feed').append(el); $('feed').scrollTop = 1e9;
-  let text = '', code = '', frame = 0; const on = () => id === c.id;
+  const ctl = busy = new AbortController(); $('send').innerHTML = STOP; $('send').setAttribute('aria-label', 'Arrêter'); $('send').disabled = false;
+  $('feed').querySelectorAll('[data-again]').forEach((b) => b.remove());
+  const row = document.createElement('div'); row.innerHTML = '<div class="a"><span class="wait"><i></i><i></i><i></i><span></span></span></div><div class="tools off"><button>Copier</button></div>';
+  const el = row.firstChild, words = () => text.trimStart().match(/\S+\s*/g) ?? []; $('feed').append(row); follow = true; $('feed').scrollTop = 1e9; $('live').textContent = 'TMK prépare sa réponse';
+  let text = '', code = '', cut = false, net = false; const on = () => id === c.id;
+  // Attente : on ne dit que ce qui se passe vraiment.
+  const say = (t) => { const s = row.querySelector('.wait>span'); if (s && s.textContent !== t) { s.textContent = t; s.className = ''; void s.offsetWidth; s.className = 'say'; } };
+  const photo = c.turns[c.turns.length - 1].images?.length; const timers = [[800, photo ? 'Je regarde ta photo…' : 'Je lis ta question…'], [8000, 'C’est plus long que d’habitude…'], [20000, 'Toujours en cours. Tu peux arrêter.']].map(([ms, t]) => setTimeout(() => say(t), ms));
+
+  // Affichage, séparé du réseau : mot par mot, plus vite s'il y a du retard.
+  const born = []; let shown = 0, acc = 0, prev = performance.now(), changed = 0, lag = 0;
+  const draw = (t, now) => { el.innerHTML = md(t); if (!calm()) fade(el, born, now); };
+  const display = new Promise((done) => {
+    const tick = () => {
+      const now = performance.now(), dt = Math.min(.1, (now - prev) / 1000), list = words(), max = net ? list.length : Math.max(0, list.length - 1), before = shown; prev = now;
+      if (ctl.signal.aborted || !row.isConnected) return done();
+      if (document.hidden || calm()) shown = max;
+      else { if (net) lag ||= Math.max(1, max - shown); acc += Math.max(24, (max - shown) / .8, lag) * dt; const n = Math.floor(acc); acc -= n; shown = Math.min(max, shown + n); }
+      if (shown !== before) changed = now;
+      const sel = getSelection(), held = sel && !sel.isCollapsed && el.contains(sel.anchorNode);
+      if (shown && !held && now - changed < 220) draw(tidy(list.slice(0, shown).join('')), now);
+      trail(); if (net && shown >= list.length) return done();
+      setTimeout(tick, calm() ? 250 : text.length > 8000 ? 60 : 33);
+    }; tick();
+  });
   try {
-    const r = await call('tmk-chat', { model: mode, turns: c.turns.map((t) => ({ role: t.role, text: t.text, images: t.images })) }, { signal: busy.signal });
+    const r = await call('tmk-chat', { model: mode, turns: c.turns.map((t) => ({ role: t.role, text: t.text, images: t.images })) }, { signal: ctl.signal });
     if (!r.ok || !r.body) code = (await r.json().catch(() => null))?.error ?? 'BUSY';
     else {
+      say('Je prépare ma réponse…');
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
-      for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); const p = buf.split('\n\n'); buf = p.pop(); for (const x of p) { let e; try { e = JSON.parse(x.slice(6)); } catch { continue; } if (e.t === 'text') { text += e.v; frame ||= requestAnimationFrame(() => { frame = 0; const f = $('feed'), low = f.scrollHeight - f.scrollTop - f.clientHeight < 90; el.innerHTML = md(text); if (low) f.scrollTop = 1e9; }); } else if (e.t === 'error') code = e.code; } }
+      for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); const p = buf.split('\n\n'); buf = p.pop(); for (const x of p) { let e; try { e = JSON.parse(x.slice(6)); } catch { continue; } if (e.t === 'text') text += e.v; else if (e.t === 'error') code = e.code; else if (e.t === 'done') cut = !!e.cut; } }
     }
-  } catch { if (!busy.signal.aborted) code = 'NET'; }
-  cancelAnimationFrame(frame); busy = null; $('send').innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>'; $('send').setAttribute('aria-label', 'Envoyer'); state();
-  if (text) { c.turns.push({ role: 'assistant', text }); save(); }
-  if (on()) paint(); await refresh().catch(() => {});
-  if (!code || !on()) return;
+  } catch { if (!ctl.signal.aborted) code = 'NET'; }
+  net = true; timers.forEach(clearTimeout); const turn = { role: 'assistant', text, ...(cut || code === 'NET' ? { cut: true } : {}) };
+  if (text) { c.turns.push(turn); save(); } // gardé dès la fin du réseau, même si l'animation continue
+  await display;
+  busy = null; $('send').innerHTML = ARROW; $('send').setAttribute('aria-label', 'Envoyer'); state(); down();
+  if (on() && row.isConnected) {
+    if (text) { draw(text, performance.now()); const t = row.lastChild; t.innerHTML = toolsHtml(turn, c.turns.length - 1, true); t.className = 'tools in'; $('live').textContent = text.length < 500 ? el.textContent : 'Réponse prête'; if (follow) $('feed').scrollTop = 1e9; }
+    else { row.remove(); $('live').textContent = ''; }
+  }
+  await refresh().catch(() => {});
+  if (!on()) return;
+  if (!code) { if (!text && ctl.signal.aborted) problem('Réponse arrêtée.', 'Réessayer', ask); return; }
   if (code === 'LOGIN' || code === 'PAY') { problem(code === 'LOGIN' ? 'Tes questions gratuites sont utilisées.' : 'Tu n’as plus de question.', code === 'LOGIN' ? 'Me connecter' : 'Débloquer 20 questions', pay); pay(); }
   else if (code === 'ADULT') { waiting = ask; askAdult(); }
-  else problem({ SLOW: 'Un peu trop vite.', FULL: 'Les questions gratuites sont épuisées pour aujourd’hui.', NOT_READY: 'TMK n’est pas encore ouvert.', NET: 'Pas de connexion.' }[code] ?? 'TMK est surchargé. Ta question n’a pas été comptée.', code === 'FULL' ? 'Débloquer' : 'Réessayer', code === 'FULL' ? pay : ask);
+  else if (!text) problem({ SLOW: 'Un peu trop vite.', FULL: 'Les questions gratuites sont épuisées pour aujourd’hui.', NOT_READY: 'TMK n’est pas encore ouvert.', NET: 'Pas de connexion.' }[code] ?? 'TMK est surchargé. Ta question n’a pas été comptée.', code === 'FULL' ? 'Débloquer' : 'Réessayer', code === 'FULL' ? pay : ask);
 }
 async function send() {
   if (busy) return busy.abort();
@@ -127,7 +177,7 @@ async function send() {
   if (!remaining()) return pay();
   if (!chat()) { id = crypto.randomUUID(); chats.unshift({ id, title: (text || 'Photo').replace(/\s+/g, ' ').slice(0, 48), turns: [] }); }
   const c = chat(); chats = [c, ...chats.filter((x) => x !== c)];
-  c.turns.push({ role: 'user', text, ...(shots.length ? { images: shots } : {}) }); shots = []; paintShots(); $('text').value = ''; grow(); save(); paint(); ask();
+  c.turns.push({ role: 'user', text, ...(shots.length ? { images: shots } : {}) }); shots = []; paintShots(); $('text').value = ''; grow(); save(); paint(); $('feed').lastElementChild.classList.add('in'); ask();
 }
 const state = () => { $('send').disabled = !busy && !$('text').value.trim() && !shots.length; };
 const grow = () => { const t = $('text'); t.style.height = 'auto'; t.style.height = Math.min(180, t.scrollHeight) + 'px'; state(); };
@@ -172,12 +222,21 @@ $('feed').onclick = (e) => { const b = e.target.closest('button'); if (!b) retur
   if (b.dataset.copy) navigator.clipboard.writeText(c.turns[b.dataset.copy].text).then(() => toast('Copié'), () => toast('Copie refusée'));
   if (b.dataset.say) { if (speechSynthesis.speaking) return speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(c.turns[b.dataset.say].text.replace(/[*_#`>|]/g, '')); u.lang = 'fr-FR'; speechSynthesis.speak(u); }
   if ('again' in b.dataset && !busy) { if (!remaining()) return pay(); c.turns.pop(); save(); paint(); ask(); } };
-$('send').onclick = send; $('mic').onclick = voice; $('me').onclick = me; $('left').onclick = () => (remaining() ? me() : pay()); $('mode').onclick = () => { mode = mode === 'libre' ? 'plus' : 'libre'; store.set('mode', mode); paintSide(); toast(mode === 'plus' ? 'DeepSeek activé' : 'Libre activé'); };
+$('send').onclick = send; $('mic').onclick = voice; $('me').onclick = me; $('left').onclick = () => (remaining() ? me() : pay()); $('mode').onclick = () => {
+  open(`<h2>Quelle IA répond ?</h2>${Object.keys(MODES).map((k) => `<button class="pick ${k === mode ? 'on' : ''}" data-mode="${k}" aria-pressed="${k === mode}"><b>${MODES[k]}</b>${MODE_INFO[k]}</button>`).join('')}<button class="alt" data-close>Fermer</button>`);
+  dlg.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { mode = b.dataset.mode; store.set('mode', mode); paintSide(); dlg.close(); }; });
+};
 $('photo').onclick = () => $('pick').click(); $('pick').onchange = (e) => { addPhotos(e.target.files); e.target.value = ''; };
 $('shots').onclick = (e) => { const b = e.target.closest('[data-shot]'); if (b) { shots.splice(b.dataset.shot, 1); paintShots(); } };
 $('text').oninput = grow; $('text').onpaste = (e) => { if (e.clipboardData.files.length) { e.preventDefault(); addPhotos(e.clipboardData.files); } };
 $('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); if (!busy) send(); } };
 
+{ const f = $('feed'), away = () => { if (busy) { follow = false; down(); } };
+  f.addEventListener('touchstart', () => { touching = true; }, { passive: true }); f.addEventListener('touchmove', away, { passive: true }); for (const t of ['touchend', 'touchcancel']) f.addEventListener(t, () => { touching = false; });
+  f.addEventListener('wheel', (e) => { if (e.deltaY < 0) away(); }, { passive: true }); f.addEventListener('pointerdown', (e) => { if (e.target === f && e.offsetX > f.clientWidth) away(); });
+  document.addEventListener('keydown', (e) => { if (['PageUp', 'Home'].includes(e.key) && e.target !== $('text')) away(); });
+  f.addEventListener('scroll', () => { if (!touching && !follow && f.scrollHeight - f.clientHeight - f.scrollTop < 8) { follow = true; down(); } }, { passive: true });
+  $('down').onclick = () => { follow = true; f.scrollTop = 1e9; down(); }; }
 paint(); state();
 session().then(refresh).then(async () => {
   if (new URLSearchParams(location.search).has('paye')) {

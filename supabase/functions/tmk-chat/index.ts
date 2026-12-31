@@ -17,10 +17,11 @@ Deno.serve(async (req) => {
   const { data: account } = await db.from("tmk_accounts").select("adult_at").eq("user_id", user.id).maybeSingle();
   if (!account?.adult_at) return json({ error: "ADULT" }, 403);
 
-  const { data: kind, error } = await db.rpc("tmk_take", { p_user: user.id, p_anon: !!user.is_anonymous, p_ip: await ipHash(req), p_day_cap_micros: FREE_DAY_CAP });
+  const p_ip = await ipHash(req), p_device = await ipHash(req, true);
+  const { data: kind, error } = await db.rpc("tmk_take", { p_user: user.id, p_anon: !!user.is_anonymous, p_ip, p_device, p_day_cap_micros: FREE_DAY_CAP });
   if (error) return json({ error: "DATABASE" }, 500);
   if (kind !== "free" && kind !== "paid") return json({ error: String(kind).toUpperCase() }, 402);
-  const giveBack = () => db.rpc("tmk_give_back", { p_user: user.id, p_kind: kind });
+  const giveBack = () => db.rpc("tmk_give_back", { p_user: user.id, p_kind: kind, p_ip, p_device });
 
   const headers = { "Content-Type": "application/json", Authorization: `Bearer ${key}` };
   const messages = toMessages(turns);
