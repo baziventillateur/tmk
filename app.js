@@ -2,12 +2,14 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.14';
-import { dictee } from './voix.js?v=1.14';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.15';
+import { dictee } from './voix.js?v=1.15';
+import { Hist } from './historique.js?v=1.15';
 
-// Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js et voix.js.
-const VERSION = '1.14';
+// Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js, voix.js et historique.js.
+const VERSION = '1.15';
 const VERSIONS = [
+  ['1.15', '31/12/2026 20:05', 'Tes discussions et tes photos te suivent sur tous tes appareils quand tu es connecté'],
   ['1.14', '31/12/2026 19:35', 'Dictée en direct : tes mots s’affichent pendant que tu parles, avec l’onde de ta voix, puis ils sont corrigés'],
   ['1.13', '31/12/2026 18:48', 'TMK s’installe comme une appli, avec notifications et présentation. L’équipe peut relire les échanges, sans ton nom'],
   ['1.12', '31/12/2026 18:33', 'Conditions de vente et mentions légales complétées'],
@@ -27,8 +29,10 @@ DOMPurify.addHook('afterSanitizeAttributes', (n) => { if (n.tagName === 'A') { n
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('tmk.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('tmk.' + k, JSON.stringify(v)); return true; } catch { return false; } } };
 
 let chats = store.get('chats', []), id = null, shots = [], busy = null, account = { free_used: 0, paid: 0, adult_at: null }, FREE = store.get('gratuites', 3), user = null, waiting = null;
+chats.forEach((c, i) => { c.at ??= Date.now() - (i + 1) * 60_000; });
 const chat = () => chats.find((c) => c.id === id);
-const save = () => { chats = chats.slice(0, 60); const plain = chats.map((c) => ({ ...c, turns: c.turns.map(({ images, ...t }) => (images?.length ? { ...t, photos: images.length } : t)) })); while (!store.set('chats', plain) && plain.length > 1) plain.pop(); };
+const nus = () => chats.map((c) => ({ ...c, turns: c.turns.map(({ images, ...t }) => (images?.length ? { ...t, photos: images.length } : t)) }));
+const save = () => { chats = chats.slice(0, 200); const plain = nus(); while (!store.set('chats', plain) && plain.length > 1) plain.pop(); };
 const toast = (t) => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 3200); };
 const known = () => user && !user.is_anonymous && user.email;
 // Gratuites : chiffre du serveur, qui reconnaît aussi une fenêtre privée. null = pas encore répondu.
@@ -38,8 +42,8 @@ async function freeLeft() { if (!user) return; const r = await call('tmk-chat', 
 
 // ── Affichage ──
 function paintSide() {
-  $('list').innerHTML = chats.map((c) => `<div class="it ${c.id === id ? 'on' : ''}"><button data-open="${c.id}">${esc(c.title)}</button><button class="ic" data-del="${c.id}" aria-label="Supprimer ${esc(c.title)}">✕</button></div>`).join('');
-  $('me').textContent = known() ? user.email : 'Se connecter'; $('admin').hidden = !known() || user.email.toLowerCase() !== ADMIN;
+  $('list').innerHTML = chats.map((c) => `<div class="it ${c.id === id ? 'on' : ''}"><button data-open="${esc(c.id)}">${esc(c.title)}</button><button class="ic" data-del="${esc(c.id)}" aria-label="Supprimer ${esc(c.title)}">✕</button></div>`).join('');
+  $('hint').textContent = `${known() && !Hist.coupe ? 'Ton historique te suit sur tous tes appareils.' : 'Ton historique reste sur cet appareil.'} L’équipe peut lire les échanges, sans ton nom.`; $('me').textContent = known() ? user.email : 'Se connecter'; $('admin').hidden = !known() || user.email.toLowerCase() !== ADMIN;
   const pill = $('left'), was = pill.textContent;
   const n = remaining(); pill.hidden = !account.paid && free === null; $('left').textContent = account.paid ? `${n} question${n > 1 ? 's' : ''}` : n ? `${n} gratuite${n > 1 ? 's' : ''}` : 'Débloquer';
   pill.classList.toggle('hot', !n); if (was && was !== pill.textContent) { pill.classList.remove('hit'); void pill.offsetWidth; pill.classList.add('hit'); }
@@ -47,14 +51,14 @@ function paintSide() {
 }
 const toolsHtml = (t, i, last) => `<button data-copy="${i}">Copier</button><button data-say="${i}">Écouter</button>${last ? '<button data-again>Refaire</button>' : ''}${t.cut ? '<span>Réponse coupée</span>' : ''}`;
 function turnHtml(t, i, last) {
-  if (t.role === 'user') return `<div class="u">${(t.images ?? []).map((s) => `<img src="${esc(s)}" alt="Photo envoyée">`).join('')}${!t.images && t.photos ? `<small>📷 ${t.photos} photo${t.photos > 1 ? 's' : ''}</small>` : ''}${t.text ? `<div class="b">${esc(t.text)}</div>` : ''}</div>`;
+  if (t.role === 'user') return `<div class="u">${(t.images ?? []).map((s) => `<img src="${esc(s)}" alt="Photo envoyée">`).join('')}${!t.images && t.pics?.length ? t.pics.map((p) => `<img data-pic="${esc(p)}" alt="Photo envoyée">`).join('') : !t.images && t.photos ? `<small>📷 ${+t.photos} photo${t.photos > 1 ? 's' : ''}</small>` : ''}${t.text ? `<div class="b">${esc(t.text)}</div>` : ''}</div>`;
   return `<div><div class="a">${md(t.text)}</div><div class="tools">${toolsHtml(t, i, last)}</div></div>`;
 }
 function paint() {
   paintSide(); const c = chat();
   $('feed').innerHTML = !c?.turns.length ? `<div class="hello"><div class="hero"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale. À la voix ou avec une photo.</p></div><div class="ideas">${[['🔥 Clashe mon pote toujours en retard', 'Clashe mon pote qui arrive toujours en retard, en deux phrases'], ['💡 Démolis mon idée de business', 'Je vais te donner mon idée de business. Dis-moi franchement ce qui ne va pas. Mon idée : '], ['💔 Je reste ou je pars ?', 'Aide-moi à décider si je dois quitter la personne avec qui je suis, et prends position. Voici la situation : ']].map(([c, t]) => `<button data-idea="${esc(t)}">${c}</button>`).join('')}</div></div>`
     : c.turns.map((t, i) => turnHtml(t, i, i === c.turns.length - 1)).join('');
-  $('feed').scrollTop = $('feed').scrollHeight;
+  $('feed').scrollTop = $('feed').scrollHeight; Hist.montre($('feed'));
 }
 const problem = (text, label, act) => { const d = document.createElement('div'); d.className = 'err'; d.setAttribute('role', 'alert'); d.textContent = text + ' '; if (label) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { d.remove(); act(); }; d.append(b); } $('feed').append(d); $('feed').scrollTop = $('feed').scrollHeight; };
 
@@ -97,7 +101,7 @@ function login(why = 'Reçois un code par e-mail, sans mot de passe.') {
       if (v.error) { delete $('f').dataset.on; toast('Code incorrect ou expiré.'); $('code').select(); return; }
       user = v.data.user ?? (await sb.auth.getUser()).data.user; await refresh();
       if (!account.adult_at) { await sb.rpc('tmk_adult'); await refresh(); }
-      dlg.close(); if (!remaining()) pay(); else toast('Tu es connecté.');
+      dlg.close(); Hist.sync(true); if (!remaining()) pay(); else toast('Tu es connecté.');
     };
   };
 }
@@ -150,8 +154,12 @@ async function paid() {
 }
 async function me() {
   if (!known()) return login();
-  open(`<h2>Mon compte</h2><p>${esc(user.email)}<br>${account.paid ? `${account.paid} questions disponibles` : 'Aucune question payée'}</p><button class="go" id="more">Ajouter des questions</button>${user.email.toLowerCase() === ADMIN ? '<a class="alt" id="adm" href="admin/">Panneau admin</a>' : ''}<button class="alt" id="out">Se déconnecter</button><button class="alt" data-close>Fermer</button>`);
-  $('more').onclick = pay; $('out').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+  open(`<h2>Mon compte</h2><p>${esc(user.email)}<br>${account.paid ? `${account.paid} questions disponibles` : 'Aucune question payée'}</p><button class="go" id="more">Ajouter des questions</button>${user.email.toLowerCase() === ADMIN ? '<a class="alt" id="adm" href="admin/">Panneau admin</a>' : ''}<button class="alt" id="sync">${Hist.coupe ? 'Synchroniser mon historique' : 'Historique synchronisé ✓'}</button><button class="alt" id="out">Se déconnecter</button><button class="alt" data-close>Fermer</button>`);
+  $('more').onclick = pay; $('out').onclick = async () => { $('out').disabled = true; $('out').textContent = 'Déconnexion…'; await Hist.sortie().catch(() => {}); await sb.auth.signOut(); location.reload(); };
+  $('sync').onclick = () => {
+    const on = Hist.coupe; open(on ? `<h2>Synchroniser l’historique ?</h2><p>Tes discussions et tes photos seront gardées dans ton compte et visibles sur tous tes appareils.</p><button class="go" id="ok">Synchroniser</button><button class="alt" data-close>Annuler</button>` : `<h2>Historique synchronisé</h2><p>Tes discussions et tes photos sont gardées dans ton compte. Si tu arrêtes, elles y sont effacées. Tes discussions restent sur les appareils où elles s’affichent déjà.</p><button class="go calm" data-close>Garder la synchronisation</button><button class="alt" id="ok">Arrêter et effacer du compte</button>`);
+    $('ok').onclick = async () => { $('ok').disabled = true; try { await Hist.regle(on); dlg.close(); paint(); toast(on ? 'Historique synchronisé.' : 'Historique effacé du compte.'); } catch { $('ok').disabled = false; toast('Pas de connexion. Réessaie.'); } };
+  };
 }
 
 // ── Question ──
@@ -175,14 +183,14 @@ function trail() { const f = $('feed'), gap = f.scrollHeight - f.clientHeight - 
 
 async function ask() {
   const c = chat(); if (!c || busy) return;
-  const ctl = busy = new AbortController(); $('send').innerHTML = STOP; $('send').setAttribute('aria-label', 'Arrêter'); $('send').disabled = false;
+  const ctl = busy = new AbortController(); ctl.chat = c.id; $('send').innerHTML = STOP; $('send').setAttribute('aria-label', 'Arrêter'); $('send').disabled = false;
   $('feed').querySelectorAll('[data-again]').forEach((b) => b.remove());
   const row = document.createElement('div'); row.innerHTML = '<div class="a"><span class="wait"><i></i><i></i><i></i><span></span></span></div><div class="tools off"><button>Copier</button></div>';
   const el = row.firstChild, words = () => text.trimStart().match(/\S+\s*/g) ?? []; $('feed').append(row); follow = true; $('feed').scrollTop = 1e9; $('live').textContent = 'TMK prépare sa réponse';
   let text = '', code = '', cut = false, net = false; const on = () => id === c.id;
   // Attente : on ne dit que ce qui se passe vraiment.
   const say = (t) => { const s = row.querySelector('.wait>span'); if (s && s.textContent !== t) { s.textContent = t; s.className = ''; void s.offsetWidth; s.className = 'say'; } };
-  const photo = c.turns[c.turns.length - 1].images?.length; const timers = [[800, photo ? 'Je regarde ta photo…' : 'Je lis ta question…'], [8000, 'C’est plus long que d’habitude…'], [20000, 'Toujours en cours. Tu peux arrêter.']].map(([ms, t]) => setTimeout(() => say(t), ms));
+  const photo = c.turns[c.turns.length - 1].photos || c.turns[c.turns.length - 1].images?.length; const timers = [[800, photo ? 'Je regarde ta photo…' : 'Je lis ta question…'], [8000, 'C’est plus long que d’habitude…'], [20000, 'Toujours en cours. Tu peux arrêter.']].map(([ms, t]) => setTimeout(() => say(t), ms));
 
   // Affichage, séparé du réseau : mot par mot, plus vite s'il y a du retard.
   const born = []; let shown = 0, acc = 0, prev = performance.now(), changed = 0, lag = 0;
@@ -201,6 +209,7 @@ async function ask() {
     }; tick();
   });
   try {
+    await Hist.relit(c.turns[c.turns.length - 1]).catch(() => {});
     const r = await call('tmk-chat', { avis: 1, turns: c.turns.map((t) => ({ role: t.role, text: t.text, images: t.images })) }, { signal: ctl.signal });
     if (!r.ok || !r.body) code = (await r.json().catch(() => null))?.error ?? 'BUSY';
     else {
@@ -210,7 +219,7 @@ async function ask() {
     }
   } catch { if (!ctl.signal.aborted) code = 'NET'; }
   net = ctl.received = true; timers.forEach(clearTimeout); const turn = { role: 'assistant', text, ...(cut || code === 'NET' ? { cut: true } : {}) };
-  if (text) { c.turns.push(turn); save(); } // gardé dès la fin du réseau, même si l'animation continue
+  if (text) { c.turns.push(turn); Hist.touche(c); } // gardé dès la fin du réseau, même si l'animation continue
   await display;
   busy = null; $('send').innerHTML = ARROW; $('send').setAttribute('aria-label', 'Envoyer'); state(); down();
   if (on() && row.isConnected) {
@@ -234,7 +243,7 @@ async function send() {
   if (!remaining()) return pay();
   if (!chat()) { id = crypto.randomUUID(); chats.unshift({ id, title: (text || 'Photo').replace(/\s+/g, ' ').slice(0, 48), turns: [] }); }
   const c = chat(); chats = [c, ...chats.filter((x) => x !== c)];
-  c.turns.push({ role: 'user', text, ...(shots.length ? { images: shots } : {}) }); shots = []; paintShots(); $('text').value = ''; grow(); save(); paint(); $('feed').lastElementChild.classList.add('in'); ask();
+  c.turns.push({ role: 'user', text, ...(shots.length ? { images: shots } : {}) }); shots = []; paintShots(); $('text').value = ''; grow(); Hist.touche(c); paint(); $('feed').lastElementChild.classList.add('in'); ask();
 }
 const state = () => { $('send').disabled = !busy && !rec && !$('text').value.trim() && !shots.length; };
 const grow = () => { const t = $('text'); t.style.height = 'auto'; t.style.height = Math.min(180, t.scrollHeight) + 'px'; state(); };
@@ -309,12 +318,12 @@ const side = (on) => document.body.classList.toggle('open', on);
 $('burger').onclick = () => side(true); $('closeSide').onclick = $('scrim').onclick = () => side(false);
 const go = (next) => { busy?.abort(); speechSynthesis?.cancel(); id = next; side(false); paint(); };
 $('newChat').onclick = () => { go(null); $('text').focus(); };
-$('list').onclick = (e) => { const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]'); if (o) go(o.dataset.open); if (d && confirm('Supprimer cette discussion ?')) { chats = chats.filter((c) => c.id !== d.dataset.del); save(); if (id === d.dataset.del) go(null); else paintSide(); } };
+$('list').onclick = (e) => { const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]'); if (o) go(o.dataset.open); if (d && confirm('Supprimer cette discussion ?')) { const parti = chats.find((c) => c.id === d.dataset.del); if (busy && id === d.dataset.del) busy.abort(); chats = chats.filter((c) => c !== parti); save(); if (parti) Hist.supprime(parti); if (id === d.dataset.del) go(null); else paintSide(); } };
 $('feed').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const c = chat();
   if (b.dataset.idea) { $('text').value = b.dataset.idea; grow(); $('text').focus(); }
   if (b.dataset.copy) navigator.clipboard.writeText(c.turns[b.dataset.copy].text).then(() => toast('Copié'), () => toast('Copie refusée'));
   if (b.dataset.say) { if (speechSynthesis.speaking) return speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(c.turns[b.dataset.say].text.replace(/[*_#`>|]/g, '')); u.lang = 'fr-FR'; speechSynthesis.speak(u); }
-  if ('again' in b.dataset && !busy) { if (!remaining()) return pay(); c.turns.pop(); save(); paint(); ask(); } };
+  if ('again' in b.dataset && !busy) { if (!remaining()) return pay(); c.turns.pop(); Hist.touche(c); paint(); ask(); } };
 $('send').onclick = send; $('mic').onclick = () => voice(); $('micX').onclick = annule; $('me').onclick = me; $('left').onclick = () => (remaining() ? me() : pay());
 $('photo').onclick = () => $('pick').click(); $('pick').onchange = (e) => { addPhotos(e.target.files); e.target.value = ''; };
 $('shots').onclick = (e) => { const b = e.target.closest('[data-shot]'); if (b) { shots.splice(b.dataset.shot, 1); paintShots(); } };
@@ -350,6 +359,10 @@ const Support = {
 };
 $('support').onclick = () => Support.open();
 setup({ toast, open, call, session, side, free: () => FREE, adult: () => !!account.adult_at, agree: async () => { await session(); const { error } = await sb.rpc('tmk_adult'); if (error) throw error; await refresh(); } });
+Hist.init({ sb, store, save, nus, known, user: () => user, chats: () => chats, occupe: (x) => !!busy && busy.chat === x,
+  ajoute: (c) => { chats.push(c); }, retire: (x) => { chats = chats.filter((c) => c.id !== x); if (id === x) id = null; }, remplace: (l) => { chats = l; if (!chat()) id = null; }, trie: () => { chats.sort((a, b) => (b.at || 0) - (a.at || 0)); },
+  // Le fil n'est redessiné que si la discussion ouverte a changé et qu'aucune réponse ne s'écrit.
+  paint: (ids) => { if (busy || (ids && id && !ids.includes(id)) || (ids && !id && $('feed').querySelector('.hello'))) paintSide(); else paint(); } });
 paintApp();
 paint(); state(); Maj.init(); offer().catch(() => {});
 session().then(refresh).then(async () => {
@@ -358,5 +371,5 @@ session().then(refresh).then(async () => {
   if (q.has('appli')) history.replaceState(null, '', '/');
   if (q.has('paye')) { history.replaceState(null, '', '/'); await paid(); }
   else if (!seen() && !chats.length && !account.adult_at && !dlg.open) tour();
-  Push.sync(user.id).catch(() => {});
+  Hist.sync(true); Push.sync(user.id).catch(() => {});
 }).catch(() => problem('TMK ne se connecte pas.', 'Réessayer', () => location.reload()));
