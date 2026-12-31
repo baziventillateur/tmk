@@ -72,7 +72,7 @@ create function public.tmk_admin() returns jsonb language plpgsql security defin
 begin
   if not exists (select 1 from auth.users where id = auth.uid() and lower(email) = 'baziventillateur@gmail.com' and email_confirmed_at is not null and not is_anonymous) then raise exception 'FORBIDDEN'; end if;
   return jsonb_build_object(
-    'visiteurs', (select count(*) from tmk_accounts), 'inscrits', (select count(*) from auth.users where not is_anonymous),
+    'visiteurs', (select count(*) from tmk_accounts), 'inscrits', (select count(*) from tmk_accounts a join auth.users u on u.id = a.user_id where not u.is_anonymous),
     'clients', (select count(distinct user_id) from tmk_orders where not refunded), 'ventes_cents', (select coalesce(sum(amount_cents), 0) from tmk_orders where not refunded),
     'jours', (select coalesce(jsonb_agg(d order by d.day desc), '[]') from (select * from tmk_days order by day desc limit 30) d),
     'comptes', (select coalesce(jsonb_agg(x), '[]') from (select u.email, a.asked, a.paid, a.last_at from tmk_accounts a join auth.users u on u.id = a.user_id where not u.is_anonymous order by a.last_at desc limit 100) x));
