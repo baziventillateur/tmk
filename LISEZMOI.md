@@ -8,3 +8,5 @@ Secrets Supabase : VENICE_API_KEY, TMK_STRIPE_SECRET_KEY, TMK_STRIPE_WEBHOOK_SEC
 Base partagée avec Bonplein et Lobby (choix de coût) : tout est préfixé `tmk_`, ne jamais compter ni lire `auth.users` sans passer par `tmk_accounts`. Les réglages Auth (connexion anonyme, modèles d'e-mail, expéditeur) sont communs aux trois sites.
 
 Panneau : `/admin/` (compte administrateur seulement, vérifié en base par `tmk_is_admin`). Consignes modifiables = `tmk_settings.prompt` ; `FIXED_PROMPT` et `JUDGE` (core.ts) restent fixes et affichés en lecture seule, textes lus dans la fonction en ligne.
+
+À chaque mise en ligne : changer le numéro `?v=` de index.html et admin/index.html (sinon le navigateur garde l’ancien script 10 minutes).
