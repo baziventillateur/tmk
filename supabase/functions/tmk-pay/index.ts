@@ -4,7 +4,7 @@ import { PACK } from "../_shared/core.ts";
 import { cors, json, person, SITE } from "../_shared/http.ts";
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  const key = Deno.env.get("STRIPE_SECRET_KEY");
+  const key = Deno.env.get("TMK_STRIPE_SECRET_KEY");
   if (!key) return json({ error: "NOT_READY" }, 503);
   const user = await person(req);
   if (!user || user.is_anonymous || !user.email) return json({ error: "LOGIN" }, 401);

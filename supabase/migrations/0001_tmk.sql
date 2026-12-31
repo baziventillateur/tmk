@@ -93,3 +93,4 @@ begin
 end $$;
 revoke all on function public.tmk_voice_take(uuid, text) from public, anon, authenticated;
 grant execute on function public.tmk_voice_take(uuid, text) to service_role;
+grant select, insert, update, delete on public.tmk_accounts, public.tmk_orders, public.tmk_free_ip, public.tmk_days, public.tmk_voice to service_role;
