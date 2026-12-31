@@ -24,7 +24,7 @@ const remaining = () => account.paid || Math.max(0, 3 - account.free_used);
 // ── Affichage ──
 function paintSide() {
   $('list').innerHTML = chats.map((c) => `<div class="it ${c.id === id ? 'on' : ''}"><button data-open="${c.id}">${esc(c.title)}</button><button class="ic" data-del="${c.id}" aria-label="Supprimer ${esc(c.title)}">✕</button></div>`).join('');
-  $('me').textContent = known() ? user.email : 'Se connecter';
+  $('me').textContent = known() ? user.email : 'Se connecter'; $('admin').hidden = !known() || user.email.toLowerCase() !== ADMIN;
   const n = remaining(); $('left').textContent = account.paid ? `${n} question${n > 1 ? 's' : ''}` : n ? `${n} gratuite${n > 1 ? 's' : ''}` : 'Débloquer';
   $('mode').textContent = MODES[mode] + ' ▾'; $('title').textContent = chat()?.title ?? 'TMK, l’IA débridée';
 }
