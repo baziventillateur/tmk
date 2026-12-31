@@ -25,7 +25,7 @@ function paintSide() {
   $('list').innerHTML = chats.map((c) => `<div class="it ${c.id === id ? 'on' : ''}"><button data-open="${c.id}">${esc(c.title)}</button><button class="ic" data-del="${c.id}" aria-label="Supprimer ${esc(c.title)}">✕</button></div>`).join('');
   $('me').textContent = known() ? user.email : 'Se connecter';
   const n = remaining(); $('left').textContent = account.paid ? `${n} question${n > 1 ? 's' : ''}` : n ? `${n} gratuite${n > 1 ? 's' : ''}` : 'Débloquer';
-  $('mode').textContent = MODES[mode]; $('title').textContent = chat()?.title ?? 'Nouvelle discussion';
+  $('mode').textContent = MODES[mode]; $('title').textContent = chat()?.title ?? 'TMK, l’IA débridée';
 }
 function turnHtml(t, i, last) {
   if (t.role === 'user') return `<div class="u">${(t.images ?? []).map((s) => `<img src="${esc(s)}" alt="Photo envoyée">`).join('')}${!t.images && t.photos ? `<small>📷 ${t.photos} photo${t.photos > 1 ? 's' : ''}</small>` : ''}${t.text ? `<div class="b">${esc(t.text)}</div>` : ''}</div>`;
@@ -33,7 +33,7 @@ function turnHtml(t, i, last) {
 }
 function paint() {
   paintSide(); const c = chat();
-  $('feed').innerHTML = !c?.turns.length ? `<div class="hello"><h2>Dis-le comme tu le penses.</h2><p>Une IA qui répond sans morale ni langue de bois.<br>3 questions gratuites, à la voix ou avec une photo.</p><div class="ideas">${['Dis-moi franchement si mon idée est nulle', 'Explique-moi un sujet que personne n’ose aborder', 'Aide-moi à répondre à un message qui m’énerve'].map((t) => `<button data-idea="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`
+  $('feed').innerHTML = !c?.turns.length ? `<div class="hello"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale.<br>3 questions gratuites, à la voix ou avec une photo.</p><div class="ideas">${['Dis-moi franchement si mon idée est nulle', 'Explique-moi un sujet que personne n’ose aborder', 'Aide-moi à répondre à un message qui m’énerve'].map((t) => `<button data-idea="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`
     : c.turns.map((t, i) => turnHtml(t, i, i === c.turns.length - 1)).join('');
   $('feed').scrollTop = $('feed').scrollHeight;
 }
