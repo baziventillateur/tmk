@@ -10,3 +10,5 @@ Base partagée avec Bonplein et Lobby (choix de coût) : tout est préfixé `tmk
 Panneau : `/admin/` (compte administrateur seulement, vérifié en base par `tmk_is_admin`). Consignes modifiables = `tmk_settings.prompt` ; `FIXED_PROMPT` et `JUDGE` (core.ts) restent fixes et affichés en lecture seule, textes lus dans la fonction en ligne.
 
 À chaque mise en ligne : augmenter `VERSION` et ajouter une ligne à `VERSIONS` (app.js), mettre le même numéro dans les `?v=` de index.html et admin/index.html, et donner le numéro à Samy. Les pages ouvertes lisent ce `?v=` pour proposer « Mettre à jour ».
+
+Charte : deux couleurs (vert profond, menthe) et `--hot` pour l'action principale seulement ; la liste des endroits permis est en tête du bloc « Charte » de style.css.

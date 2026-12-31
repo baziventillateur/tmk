@@ -4,24 +4,27 @@ const sb = createClient(SUPABASE_URL, SUPABASE_KEY), $ = (id) => document.getEle
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const toast = (t) => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 3200); };
 const euro = (c) => (c / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: c % 100 ? 2 : 0 }), day = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: '2-digit' });
+const usd = (m) => { const v = m / 1e6; return (v && v < .01 ? v.toFixed(4) : v.toFixed(2)).replace('.', ',') + ' $'; };
 const ago = (d) => { const m = Math.round((Date.now() - new Date(d)) / 6e4); return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : day(d); };
-let data = null, texts = null, all = false, allBuys = false, query = '', sort = 'last_at', open = null, saved = {}; const draft = {};
+let data = null, texts = null, all = false, allBuys = false, query = '', sort = 'last_at', open = null, saved = {}, freeDraft = null; const draft = {};
 
 const kpi = (n, l) => `<div><b>${esc(n)}</b>${l}</div>`;
 function summary() {
   const now = new Date(), iso = (d) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
   const days = [...Array(30)].map((_, i) => { const d = new Date(now - (29 - i) * 864e5), k = iso(d); return { k, d, ...(data.jours.find((j) => j.day === k) ?? { asked: 0, refused: 0, cost_micros: 0 }) }; });
   const sum = (f) => days.reduce((n, j) => n + j[f], 0), top = Math.max(1, ...days.map((j) => j.asked)), t = days[29];
-  return `<section><h2>En bref</h2><div class="kpi">${kpi(data.visiteurs, 'visiteurs')}${kpi(data.inscrits, 'inscrits')}${kpi(data.acheteurs, 'ont payé')}${kpi(euro(data.ventes_cents), 'encaissés')}${kpi(t.asked, "questions aujourd'hui")}${kpi((sum('cost_micros') / 1e6).toFixed(2).replace('.', ',') + ' $', 'coût IA, 30 jours')}</div>
-    <div class="bars" role="img" aria-label="${sum('asked')} questions en 30 jours, ${t.asked} aujourd'hui">${days.map((j, i) => `<i class="${i === 29 ? 'last' : ''}" style="height:${Math.round(j.asked / top * 100)}%" title="${day(j.d)} : ${j.asked}"></i>`).join('')}</div><div class="axis"><span>${day(days[0].d)}</span><span>30 jours : ${sum('asked')} questions, ${sum('refused')} refus</span><span>aujourd'hui</span></div></section>`;
+  return `<section><h2>En bref</h2><div class="kpi">${kpi(data.visiteurs, 'visiteurs')}${kpi(data.inscrits, 'inscrits')}${kpi(data.acheteurs, 'ont payé')}${kpi(euro(data.ventes_cents), 'encaissés')}${kpi(t.asked, "questions aujourd'hui")}${kpi(usd(sum('cost_micros')), 'coût IA, 30 jours')}</div>
+    <div class="bars" role="img" aria-label="${sum('asked')} questions en 30 jours, ${t.asked} aujourd'hui">${days.map((j, i) => `<i class="${i === 29 ? 'last' : ''}" style="height:${Math.round(j.asked / top * 100)}%" title="${day(j.d)} : ${j.asked}"></i>`).join('')}</div><div class="axis"><span>${day(days[0].d)}</span><span>30 jours : ${sum('asked')} questions, ${sum('refused')} refus</span><span>aujourd'hui</span></div>
+    <p class="note" style="margin:8px 0 0">Coût calculé sur l'usage réel (mots lus et écrits, dictée) au tarif public de l'API, contrôle compris. Libre et DeepSeek sont payants tous les deux. Visiteurs sans compte : ${data.sans_compte.posees} questions, ${usd(data.sans_compte.cout)}.</p></section>
+    <section><h2>Questions gratuites</h2><p class="note">Offertes à chaque nouvelle personne. 0 = aucune. Actif tout de suite, l'accueil s'adapte.</p><div class="free"><button class="btn" data-step="-1" aria-label="Moins">−</button><output id="freeN">${freeDraft ?? data.gratuites}</output><button class="btn" data-step="1" aria-label="Plus">+</button><button class="btn main" id="saveFree" ${(freeDraft ?? data.gratuites) === data.gratuites ? 'disabled' : ''}>Enregistrer</button></div></section>`;
 }
-const left = (c) => c.restantes + (c.restantes ? 0 : Math.max(0, 3 - c.free_used));
+const left = (c) => c.restantes + (c.restantes ? 0 : Math.max(0, data.gratuites - c.free_used));
 function userRows() {
   const list = data.comptes.filter((c) => c.email.toLowerCase().includes(query.trim().toLowerCase())).sort((a, b) => sort === 'last_at' ? b.last_at.localeCompare(a.last_at) : b[sort] - a[sort]);
   const shown = all || query ? list : list.slice(0, 5);
-  return (shown.map((c) => `<details class="user" data-user="${esc(c.id)}" ${open === c.id ? 'open' : ''}><summary><span>${esc(c.email)}</span><b>${euro(c.cents)}</b><small>${c.asked} posée${c.asked > 1 ? 's' : ''}, ${left(c)} restante${left(c) > 1 ? 's' : ''}</small><small class="${c.blocked ? 'off' : ''}">${c.blocked ? 'Suspendu' : ago(c.last_at)}</small></summary>
-    <div class="facts"><span>Inscrit le <b>${day(c.created_at)}</b></span><span>Gratuites <b>${Math.min(3, c.free_used)}/3</b></span><span>Achetées <b>${c.achetees}</b></span><span>Offertes <b>${c.gifted}</b></span></div>
-    <div class="acts"><button class="btn" data-gift="5">Offrir 5 questions</button><button class="btn" data-gift="20">Offrir 20 questions</button><button class="btn bad" data-block="${!c.blocked}">${c.blocked ? 'Rétablir le compte' : 'Suspendre le compte'}</button></div></details>`).join('')
+  return (shown.map((c) => `<details class="user" data-user="${esc(c.id)}" ${open === c.id ? 'open' : ''}><summary><span>${esc(c.email)}</span><b>${euro(c.cents)}</b><small>${c.asked} posée${c.asked > 1 ? 's' : ''}, ${left(c)} restante${left(c) > 1 ? 's' : ''}</small><small class="${c.blocked || c.pause ? 'off' : ''}">${c.blocked ? 'Suspendu' : c.pause ? `Pause → ${day(c.pause)}` : usd(c.cout)}</small></summary>
+    <div class="facts"><span>Coût IA <b>${usd(c.cout)}</b></span><span>Vu <b>${ago(c.last_at)}</b></span><span>Inscrit le <b>${day(c.created_at)}</b></span><span>Gratuites <b>${c.free_used}/${Math.max(data.gratuites, c.free_used)}</b></span><span>Achetées <b>${c.achetees}</b></span><span>Offertes <b>${c.gifted}</b></span></div>
+    <div class="acts"><button class="btn" data-gift="5">Offrir 5 questions</button><button class="btn" data-gift="20">Offrir 20 questions</button>${c.pause ? '<button class="btn" data-pause="0">Arrêter la pause</button>' : '<button class="btn" data-pause="1">Pause 24 h</button><button class="btn" data-pause="7">Pause 7 jours</button>'}<button class="btn bad" data-block="${!c.blocked}">${c.blocked ? 'Rétablir le compte' : 'Suspendre le compte'}</button></div></details>`).join('')
     || `<p class="empty">${query ? 'Aucun inscrit avec cette adresse.' : 'Aucun inscrit pour le moment.'}</p>`) + (!query && list.length > 5 ? `<button class="more" id="allUsers">${all ? 'Réduire' : `Tout voir (${list.length})`}</button>` : '');
 }
 function buys() {
@@ -42,7 +45,7 @@ function textBoxes() {
     <details class="lock"><summary>🔒 Voir la partie fixe</summary>${k === 'criteres' ? '<p class="note" style="margin-top:6px">Tes critères affinent les cas limites. Ils n’annulent pas les blocages sur les mineurs, les modes d’emploi pour nuire et le porno, ni l’aide aux personnes en danger.</p>' : ''}${lock(k)}</details></section>`).join('');
 }
 function paint() {
-  $('page').innerHTML = summary() + `<section><h2>Inscrits</h2><div class="tool"><input id="q" type="search" placeholder="Chercher un e-mail" aria-label="Chercher un e-mail" value="${esc(query)}"><select id="sort" aria-label="Trier">${[['last_at', 'Récents'], ['asked', 'Questions'], ['cents', 'Payé']].map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="users">${userRows()}</div></section>` + buys() + textBoxes(); sync();
+  $('page').innerHTML = summary() + `<section><h2>Inscrits</h2><div class="tool"><input id="q" type="search" placeholder="Chercher un e-mail" aria-label="Chercher un e-mail" value="${esc(query)}"><select id="sort" aria-label="Trier">${[['last_at', 'Récents'], ['cout', 'Coût IA'], ['asked', 'Questions'], ['cents', 'Payé']].map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="users">${userRows()}</div></section>` + buys() + textBoxes(); sync();
 }
 const gate = (t, link = 'Ouvrir TMK et me connecter') => { $('page').innerHTML = `<section><h2>Accès réservé</h2><p class="note">${esc(t)}</p><a class="btn" style="display:inline-block;text-decoration:none;color:inherit" href="../">${link}</a></section>`; };
 async function load() {
@@ -52,7 +55,7 @@ async function load() {
   if (p.error) { if (/FORBIDDEN/.test(p.error.message)) return gate('Ce compte n’est pas administrateur.'); if (data) return toast('Actualisation impossible. Vérifie ta connexion.'); return gate('Le panneau ne répond pas. Vérifie ta connexion, puis recharge la page.', 'Retour à TMK'); }
   data = p.data; if (!x.error) saved = x.data; texts = r ?? texts; paint();
 }
-async function act(f, args, ok) { const { error } = await sb.rpc(f, args); if (error) { toast(/SELF/.test(error.message) ? 'Tu ne peux pas suspendre ton propre compte.' : 'Non enregistré. Réessaie.'); return false; } await load(); toast(ok); return true; }
+async function act(f, args, ok) { const { error } = await sb.rpc(f, args); if (error) { toast(/SELF/.test(error.message) ? 'Tu ne peux pas bloquer ton propre compte.' : 'Non enregistré. Réessaie.'); return false; } await load(); toast(ok); return true; }
 /** Premier appui : demande confirmation pendant 4 s. Second appui : vrai. */
 const sure = (b, ask) => { if (b.dataset.sure) return true; const was = b.textContent; b.dataset.sure = 1; b.textContent = ask; setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.sure; b.textContent = was; } }, 4000); return false; };
 const fit = (t) => { if (!CSS.supports('field-sizing', 'content')) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; } };
@@ -68,6 +71,9 @@ $('page').addEventListener('click', async (e) => {
   if (b.id === 'allUsers') { all = !all; $('users').innerHTML = userRows(); }
   else if (b.id === 'allBuys') { allBuys = !allBuys; paint(); }
   else if (b.dataset.gift) { if (!sure(b, `Confirmer : +${b.dataset.gift}`)) return; b.disabled = true; await act('tmk_panel_account', { p_user: id, p_gift: Number(b.dataset.gift) }, `${b.dataset.gift} questions offertes.`); b.disabled = false; }
+  else if (b.dataset.step) { freeDraft = Math.min(20, Math.max(0, (freeDraft ?? data.gratuites) + Number(b.dataset.step))); $('freeN').textContent = freeDraft; $('saveFree').disabled = freeDraft === data.gratuites; }
+  else if (b.id === 'saveFree') { const n = freeDraft; b.disabled = true; freeDraft = null; if (!await act('tmk_panel_free', { p_n: n }, n ? `${n} question${n > 1 ? 's' : ''} gratuite${n > 1 ? 's' : ''}.` : 'Plus de question gratuite.')) { freeDraft = n; b.disabled = false; } }
+  else if (b.dataset.pause) { const d = Number(b.dataset.pause); if (d && !sure(b, 'Confirmer la pause')) return; b.disabled = true; await act('tmk_panel_pause', { p_user: id, p_days: d }, d ? 'Compte en pause.' : 'Pause arrêtée.'); b.disabled = false; }
   else if (b.dataset.block) {
     // Suspendre demande un second appui ; rétablir est immédiat.
     if (b.dataset.block === 'true' && !sure(b, 'Confirmer la suspension')) return;

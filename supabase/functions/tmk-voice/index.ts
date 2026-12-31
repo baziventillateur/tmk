@@ -1,4 +1,5 @@
 // Voix → texte (2 minutes maximum). L'enregistrement n'est jamais gardé.
+import { VOICE_PER_SECOND } from "../_shared/core.ts";
 import { cors, db, ipHash, json, person } from "../_shared/http.ts";
 const MAX = 3_000_000;
 Deno.serve(async (req) => {
@@ -17,5 +18,9 @@ Deno.serve(async (req) => {
   form.append("model", Deno.env.get("TMK_VOICE_MODEL") ?? "openai/whisper-large-v3"); form.append("response_format", "json"); form.append("language", "fr");
   const res = await fetch("https://api.venice.ai/api/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form, signal: AbortSignal.timeout(40_000) }).catch(() => null);
   if (!res?.ok) { console.error("tmk voice", res?.status ?? "timeout"); return json({ error: "BUSY" }, 503); }
-  return json({ text: String((await res.json()).text ?? "").trim() });
+  const out = await res.json();
+  // Durée donnée par la transcription, sinon déduite du poids (enregistré à 32 kbit/s).
+  const seconds = Number(out.duration) > 0 ? Number(out.duration) : audio.size / 4000;
+  await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 0, p_cost: Math.ceil(seconds * VOICE_PER_SECOND) });
+  return json({ text: String(out.text ?? "").trim() });
 });

@@ -7,6 +7,8 @@ export type Model = keyof typeof MODELS;
 export const PACK = { questions: 20, cents: 500 };
 /** Dépense gratuite maximale par jour (millionièmes de dollar) : au-delà, seuls les clients continuent. */
 export const FREE_DAY_CAP = 3_000_000;
+/** Dictée : 0,36 $ par heure d'audio, soit 100 millionièmes de dollar par seconde (docs.venice.ai, 31/12/2026). */
+export const VOICE_PER_SECOND = 100;
 export const cost = (m: Model, input: number, output: number) => Math.ceil(input * MODELS[m].in + output * MODELS[m].out);
 
 // deno-lint-ignore no-explicit-any

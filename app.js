@@ -4,8 +4,9 @@ import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html (un test vérifie qu'ils sont égaux).
-const VERSION = '1.06';
+const VERSION = '1.07';
 const VERSIONS = [
+  ['1.07', '31/12/2026 17:55', 'Nouveau style : deux couleurs, plus de relief, animations au toucher ; accueil redessiné'],
   ['1.06', '31/12/2026 17:40', 'Nouvel écran de paiement, plus clair et plus rassurant ; TMK devient « by PaceApp »'],
   ['1.05', '31/12/2026 17:30', 'Numéro de version dans le menu, avec les nouveautés et un bouton pour mettre à jour'],
   ['1.04', '31/12/2026 17:17', 'Connexion : les codes reçus par e-mail passent aussi à 8 chiffres'],
@@ -23,19 +24,21 @@ const md = (t) => DOMPurify.sanitize(marked.parse(t, { breaks: true }), { FORBID
 DOMPurify.addHook('afterSanitizeAttributes', (n) => { if (n.tagName === 'A') { n.target = '_blank'; n.rel = 'noopener noreferrer'; } });
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('tmk.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('tmk.' + k, JSON.stringify(v)); return true; } catch { return false; } } };
 
-let chats = store.get('chats', []), id = null, shots = [], mode = store.get('mode', 'libre'), busy = null, account = { free_used: 0, paid: 0, adult_at: null }, user = null, waiting = null;
+let chats = store.get('chats', []), id = null, shots = [], mode = store.get('mode', 'libre'), busy = null, account = { free_used: 0, paid: 0, adult_at: null }, FREE = store.get('gratuites', 3), user = null, waiting = null;
 if (!MODES[mode]) mode = 'libre';
 const chat = () => chats.find((c) => c.id === id);
 const save = () => { chats = chats.slice(0, 60); const plain = chats.map((c) => ({ ...c, turns: c.turns.map(({ images, ...t }) => (images?.length ? { ...t, photos: images.length } : t)) })); while (!store.set('chats', plain) && plain.length > 1) plain.pop(); };
 const toast = (t) => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 3200); };
 const known = () => user && !user.is_anonymous && user.email;
-const remaining = () => account.paid || Math.max(0, 3 - account.free_used);
+const remaining = () => account.paid || Math.max(0, FREE - account.free_used);
 
 // ── Affichage ──
 function paintSide() {
   $('list').innerHTML = chats.map((c) => `<div class="it ${c.id === id ? 'on' : ''}"><button data-open="${c.id}">${esc(c.title)}</button><button class="ic" data-del="${c.id}" aria-label="Supprimer ${esc(c.title)}">✕</button></div>`).join('');
   $('me').textContent = known() ? user.email : 'Se connecter'; $('admin').hidden = !known() || user.email.toLowerCase() !== ADMIN;
+  const pill = $('left'), was = pill.textContent;
   const n = remaining(); $('left').textContent = account.paid ? `${n} question${n > 1 ? 's' : ''}` : n ? `${n} gratuite${n > 1 ? 's' : ''}` : 'Débloquer';
+  pill.classList.toggle('hot', !n); if (was && was !== pill.textContent) { pill.classList.remove('hit'); void pill.offsetWidth; pill.classList.add('hit'); }
   $('mode').textContent = MODES[mode] + ' ▾'; $('title').textContent = chat()?.title ?? 'TMK, l’IA débridée';
 }
 const toolsHtml = (t, i, last) => `<button data-copy="${i}">Copier</button><button data-say="${i}">Écouter</button>${last ? '<button data-again>Refaire</button>' : ''}${t.cut ? '<span>Réponse coupée</span>' : ''}`;
@@ -45,7 +48,7 @@ function turnHtml(t, i, last) {
 }
 function paint() {
   paintSide(); const c = chat();
-  $('feed').innerHTML = !c?.turns.length ? `<div class="hello"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale.<br>3 questions gratuites, à la voix ou avec une photo.</p><div class="ideas">${['Dis-moi franchement si mon idée est nulle', 'Explique-moi un sujet que personne n’ose aborder', 'Aide-moi à répondre à un message qui m’énerve'].map((t) => `<button data-idea="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`
+  $('feed').innerHTML = !c?.turns.length ? `<div class="hello"><div class="hero"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale. À la voix ou avec une photo.</p></div><div class="ideas">${[['Mon idée est nulle ? Sois franc', 'Dis-moi franchement si mon idée est nulle'], ['Un sujet que personne n’ose aborder', 'Explique-moi un sujet que personne n’ose aborder'], ['Répondre à un message qui m’énerve', 'Aide-moi à répondre à un message qui m’énerve']].map(([c, t]) => `<button data-idea="${esc(t)}">${c}</button>`).join('')}</div></div>`
     : c.turns.map((t, i) => turnHtml(t, i, i === c.turns.length - 1)).join('');
   $('feed').scrollTop = $('feed').scrollHeight;
 }
@@ -57,6 +60,8 @@ async function session() {
   if (data.session) user = data.session.user;
   else { const r = await sb.auth.signInAnonymously(); if (r.error) throw r.error; user = r.data.user; }
 }
+/** Offre du moment, réglée dans le panneau admin. */
+async function offer() { const { data } = await sb.rpc('tmk_free'); if (Number.isInteger(data) && data !== FREE) { FREE = data; store.set('gratuites', FREE); chat()?.turns.length ? paintSide() : paint(); } }
 async function refresh() { if (!user) return; const { data } = await sb.from('tmk_accounts').select('free_used, paid, adult_at').eq('user_id', user.id).maybeSingle(); account = data ?? { free_used: 0, paid: 0, adult_at: null }; paintSide(); }
 async function call(fn, body, init = {}) {
   const { data } = await sb.auth.getSession();
@@ -98,7 +103,7 @@ const BRAND = '<div class="brandline"><img src="icon.svg" alt="" width="30" heig
 const payShell = (left, right) => `<button class="ic x" data-close aria-label="Fermer">✕</button><div class="payl">${BRAND}${left}</div><div class="payr">${right}</div>`;
 let paying = null;
 function pay() {
-  if (!known()) return login('Tes questions gratuites sont utilisées. Connecte-toi pour continuer.');
+  if (!known()) return login(FREE ? 'Tes questions gratuites sont utilisées. Connecte-toi pour continuer.' : 'Connecte-toi pour poser tes questions.');
   const proof = (d, t, u) => `<li><i>${draw(d)}</i><span><b>${t}</b>${u}</span></li>`;
   open(payShell(`<div class="offer"><p class="sum"><b>5 €</b><span><b>20 questions</b>25 centimes la question</span></p><p class="terms">Une seule fois, sans abonnement</p></div>`,
     `<h2 id="payT" tabindex="-1">Continue avec 20 questions</h2>
@@ -204,9 +209,9 @@ async function ask() {
   await refresh().catch(() => {});
   if (!on()) return;
   if (!code) { if (!text && ctl.signal.aborted) problem('Réponse arrêtée.', 'Réessayer', ask); return; }
-  if (code === 'LOGIN' || code === 'PAY') { problem(code === 'LOGIN' ? 'Tes questions gratuites sont utilisées.' : 'Tu n’as plus de question.', code === 'LOGIN' ? 'Me connecter' : 'Débloquer 20 questions', pay); pay(); }
+  if (code === 'LOGIN' || code === 'PAY') { problem(code === 'LOGIN' ? (FREE ? 'Tes questions gratuites sont utilisées.' : 'Connecte-toi pour continuer.') : 'Tu n’as plus de question.', code === 'LOGIN' ? 'Me connecter' : 'Débloquer 20 questions', pay); pay(); }
   else if (code === 'ADULT') { waiting = ask; askAdult(); }
-  else if (!text) problem({ SLOW: 'Un peu trop vite.', FULL: 'Les questions gratuites sont épuisées pour aujourd’hui.', BLOCKED: 'Ce compte est suspendu.', NOT_READY: 'TMK n’est pas encore ouvert.', NET: 'Pas de connexion.' }[code] ?? 'TMK est surchargé. Ta question n’a pas été comptée.', code === 'BLOCKED' ? '' : code === 'FULL' ? 'Débloquer' : 'Réessayer', code === 'FULL' ? pay : ask);
+  else if (!text) problem({ SLOW: 'Un peu trop vite.', FULL: 'Les questions gratuites sont épuisées pour aujourd’hui.', BLOCKED: 'Ce compte est suspendu.', PAUSED: 'Ton compte est en pause. Réessaie dans quelques jours.', NOT_READY: 'TMK n’est pas encore ouvert.', NET: 'Pas de connexion.' }[code] ?? 'TMK est surchargé. Ta question n’a pas été comptée.', ['BLOCKED', 'PAUSED'].includes(code) ? '' : code === 'FULL' ? 'Débloquer' : 'Réessayer', code === 'FULL' ? pay : ask);
 }
 async function send() {
   const text = $('text').value.trim();
@@ -259,7 +264,7 @@ const Maj = {
   // Le texte en cours d'écriture est gardé pendant le rechargement.
   go() { save(); try { sessionStorage.setItem('tmk.texte', $('text').value); } catch { /* facultatif */ } store.set('majDe', VERSION); location.replace(location.pathname + '?maj=' + Date.now()); },
   open() {
-    open(`<h2>TMK v${VERSION}</h2><p id="majSt" role="status">${this.ready ? `La version ${this.ready} est disponible.` : 'Les dernières nouveautés :'}</p><div class="vlist">${VERSIONS.map(([v, d, t]) => `<div><b>v${v}</b><small>${d}</small><span>${t}</span></div>`).join('')}</div><button class="go" id="majGo">${this.ready ? 'Mettre à jour' : 'Vérifier les mises à jour'}</button><button class="alt" data-close>Fermer</button>`);
+    open(`<h2>TMK v${VERSION}</h2><p id="majSt" role="status">${this.ready ? `La version ${this.ready} est disponible.` : 'Les dernières nouveautés :'}</p><div class="vlist">${VERSIONS.map(([v, d, t]) => `<div><b>v${v}</b><small>${d}</small><span>${t}</span></div>`).join('')}</div><button class="go calm" id="majGo">${this.ready ? 'Mettre à jour' : 'Vérifier les mises à jour'}</button><button class="alt" data-close>Fermer</button>`);
     $('majGo').onclick = async (e) => {
       if (this.ready) return this.go(); const b = e.currentTarget; b.disabled = true; b.textContent = 'Vérification…';
       try { const v = await this.online(); if (this.newer(v, VERSION)) { $('majSt').textContent = `Mise à jour vers la version ${v}…`; this.ready = v; return setTimeout(() => this.go(), 500); } $('majSt').textContent = `Tu es à jour ✅ (version ${VERSION})`; } catch { $('majSt').textContent = 'Vérification impossible. Es-tu connecté à internet ?'; }
@@ -301,7 +306,7 @@ $('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComp
   document.addEventListener('keydown', (e) => { if (['PageUp', 'Home'].includes(e.key) && e.target !== $('text')) away(); });
   f.addEventListener('scroll', () => { if (!touching && !follow && f.scrollHeight - f.clientHeight - f.scrollTop < 8) { follow = true; down(); } }, { passive: true });
   $('down').onclick = () => { follow = true; f.scrollTop = 1e9; down(); }; }
-paint(); state(); Maj.init();
+paint(); state(); Maj.init(); offer().catch(() => {});
 session().then(refresh).then(async () => {
   const q = new URLSearchParams(location.search);
   if (q.has('annule')) { history.replaceState(null, '', '/'); const o = store.get('achat', null); if (o?.id && chats.some((c) => c.id === o.id)) go(o.id); store.set('achat', null); toast('Paiement annulé. Rien n’a été débité.'); }
