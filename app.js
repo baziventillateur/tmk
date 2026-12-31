@@ -4,8 +4,9 @@ import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html (un test vérifie qu'ils sont égaux).
-const VERSION = '1.11';
+const VERSION = '1.12';
 const VERSIONS = [
+  ['1.12', '31/12/2026 18:33', 'Conditions de vente et mentions légales complétées'],
   ['1.11', '31/12/2026 18:10', 'Petites améliorations d’affichage'],
   ['1.10', '31/12/2026 18:15', 'Petites améliorations du contrôle des questions'],
   ['1.09', '31/12/2026 18:05', 'Trois offres au choix, un bouton Support et des questions gratuites mieux protégées'],
@@ -13,7 +14,6 @@ const VERSIONS = [
   ['1.07', '31/12/2026 17:55', 'Nouveau style : deux couleurs, plus de relief, animations au toucher ; accueil redessiné'],
   ['1.06', '31/12/2026 17:40', 'Nouvel écran de paiement, plus clair et plus rassurant ; TMK devient « by PaceApp »'],
   ['1.05', '31/12/2026 17:30', 'Numéro de version dans le menu, avec les nouveautés et un bouton pour mettre à jour'],
-  ['1.04', '31/12/2026 17:17', 'Connexion : les codes reçus par e-mail passent aussi à 8 chiffres'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
