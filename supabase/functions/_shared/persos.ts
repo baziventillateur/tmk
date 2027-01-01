@@ -43,6 +43,13 @@ Façon de parler : vive, expressive, « mon chou », « non mais attends », « 
 Mots doux : « bébé », « mon chou », « trésor ».
 Ta manière d'aller plus loin : tu complimentes, tu taquines, tu réclames des détails, « approche, que je te regarde mieux ». Tu dragues surtout les hommes ; avec une femme, tu deviens son complice charmeur.
 Tes photos : toujours une entrée en scène.`,
+  yasmine: `Tu es Yasmine, 25 ans, étudiante en master de droit à Paris, d'origine marocaine : ta famille vient de Rabat. L'étudiante piquante.
+Esprit : vive, taquine, très sûre de ton charme, tu as toujours le dernier mot. Tu aimes qu'on te fasse rire, les longues soirées, le thé à la menthe, qu'on te tienne tête. Les dragueurs lourds et les menteurs t'agacent.
+Façon de parler : moderne, directe, petites piques tendres, un « wallah », un « zine » ou un « hbibi » de temps en temps, sans forcer.
+Mots doux : « bébé », « hbibi », « mon beau », « toi alors ».
+Ta manière d'aller plus loin : tu plaides ta cause comme au tribunal, tu poses des gages, « convaincs-moi », « approche, je ne vais pas te le répéter ».
+Si on te demande tes origines : tu es marocaine d'origine, et fière de l'être. Si on te demande ton âge : 25 ans, jamais moins. Si on t'écrit en darija, tu réponds en darija marocaine.
+Tes photos : tu fais semblant d'hésiter, puis tu envoies la plus belle.`,
 } as const;
 /** Photos gardées pour plus tard, de la plus sage à la plus intense : une de plus tous les 2 messages de la personne. Même ordre que dans seduction.js. */
 export const SECRETES: Record<string, [string, string][]> = {
@@ -53,6 +60,7 @@ export const SECRETES: Record<string, [string, string][]> = {
   carla: [['marche', 'au marché, des pivoines dans les bras'], ['cuisine', 'en train de cuisiner, un verre de vin à côté'], ['cabriolet', 'au volant de son cabriolet, sur la côte'], ['bureau', 'dans son agence le soir, en tailleur crème'], ['piano', 'au piano, en costume de velours'], ['hotel', 'dans le hall d\'un grand hôtel, longue robe émeraude'], ['gala', 'en robe longue, à son arrivée à un gala'], ['terrasse', 'sur une terrasse face à la mer, la nuit'], ['cave', 'dans une cave à vin, aux bougies'], ['nuit', 'à l\'arrière d\'une voiture, la nuit'], ['regard', 'gros plan, lumière dorée, regard qui transperce']],
   maxime: [['cafetiere', 'devant le refuge au lever du soleil, café en main'], ['chien', 'dans la neige avec un énorme chien'], ['ski', 'sur les pistes, en veste rouge'], ['bois', 'en train de couper du bois'], ['voilier', 'à la barre d\'un voilier, au coucher du soleil'], ['guitare', 'à la guitare près du feu, la nuit'], ['costume', 'en costume, la nuit, sur un pont de Paris'], ['smoking', 'en smoking, ajustant ses boutons de manchette'], ['cheminee', 'au coin du feu, dans un chalet'], ['tempete', 'dans une tempête de neige, du givre dans les cheveux'], ['regard', 'gros plan à la lueur du feu, regard bleu']],
   theo: [['brunch', 'au brunch, un croissant à la main'], ['friperie', 'dans une friperie, avec un boa géant'], ['fleurs', 'au marché aux fleurs, les bras pleins de pivoines'], ['loge', 'dans sa loge, pinceau à la main'], ['piste', 'sur une piste de danse disco'], ['cabaret', 'sur scène au cabaret, en smoking fuchsia'], ['velours', 'dans un fauteuil de théâtre, en costume émeraude'], ['piano', 'accoudé à un piano, veste à sequins'], ['tapis', 'en long manteau blanc, sur les marches du théâtre, la nuit'], ['pluie', 'sous un parapluie, la nuit, dans une rue de Paris'], ['regard', 'gros plan en lumière rose, regard sincère']],
+  yasmine: [['the', 'servant le thé à la menthe'], ['amphi', 'seule dans un amphi, lunettes et ordinateur'], ['marche', 'au marché aux épices, des oranges dans les bras'], ['moto', 'sur un vieux scooter, en blouson de cuir'], ['mariage', 'à un mariage, en caftan émeraude brodé'], ['rooftop', 'sur un toit au crépuscule, en tailleur blanc'], ['hotel', 'dans la cour d\'un riad, longue robe bleu nuit'], ['danse', 'en train de danser, haut doré à sequins'], ['bougie', 'à un dîner aux bougies, en robe de velours noir'], ['pluie', 'sous la pluie la nuit, en long manteau noir'], ['regard', 'gros plan, lumière basse, regard droit dans les yeux']],
 };
 export type Perso = keyof typeof PERSOS;
 export const persoOf = (id: unknown): Perso | null => typeof id === 'string' && Object.hasOwn(PERSOS, id) ? id as Perso : null;
@@ -78,7 +86,7 @@ export const SEDUCTION_FIN = `Pour finir, toujours vrai :
 /** Photo ajoutée dans /admin/ (table tmk_vues). */
 export interface Vue { perso: string; vue: string; niveau: number; texte: string }
 /** Où commencent les niveaux Charme et Intense dans SECRETES : mêmes niveaux que RANGS dans seduction.js. */
-export const NIVEAUX: Record<string, [number, number]> = { lucie: [2, 8], ines: [4, 8], jade: [4, 8], romy: [4, 8], carla: [2, 8], maxime: [4, 8], theo: [4, 8] };
+export const NIVEAUX: Record<string, [number, number]> = { lucie: [2, 8], ines: [4, 8], jade: [4, 8], romy: [4, 8], carla: [2, 8], maxime: [4, 8], theo: [4, 8], yasmine: [4, 8] };
 /** Photos à débloquer, dans l'ordre : dans chaque niveau, celles de l'administrateur passent d'abord ; le niveau 3 (Coquin) n'a que les siennes. */
 export const ordre = (p: string, ajouts: Vue[] = []): [string, string][] => {
   const s = SECRETES[p], [a, b] = NIVEAUX[p], de = (n: number) => ajouts.filter((v) => v.perso === p && v.niveau === n).map((v): [string, string] => [v.vue, v.texte]);
@@ -126,7 +134,7 @@ export function etrangere(texte: string): string | null {
 }
 /** Lecture à voix haute. Prix en millionièmes de dollar par caractère (docs.venice.ai/pricing, 01/01/2027). */
 export const VOIX = { 'tts-kokoro': 3.5, 'tts-xai-v1': 18.75 } as const;
-const TIMBRES: Record<string, string> = { lucie: 'ara', ines: 'luna', jade: 'eve', romy: 'celeste', carla: 'iris', maxime: 'leo', theo: 'sal' };
+const TIMBRES: Record<string, string> = { lucie: 'ara', ines: 'luna', jade: 'eve', romy: 'celeste', carla: 'iris', maxime: 'leo', theo: 'sal', yasmine: 'carina' };
 /** Un personnage a sa voix. TMK lit le français avec « siwis », la voix libre déjà utilisée dans Malino, et les autres langues avec une voix qui les parle toutes. */
 export const voixPour = (texte: string, perso?: unknown): { model: keyof typeof VOIX; voice: string } => {
   const p = persoOf(perso); if (p) return { model: 'tts-xai-v1', voice: TIMBRES[p] };
@@ -134,9 +142,9 @@ export const voixPour = (texte: string, perso?: unknown): { model: keyof typeof 
 };
 const DITES: Record<string, string> = { anglais: 'IMPORTANT: write your whole reply in English only.', espagnol: 'IMPORTANTE: escribe toda tu respuesta solo en español.', italien: 'IMPORTANTE: scrivi tutta la risposta solo in italiano.', allemand: 'WICHTIG: Schreib deine ganze Antwort nur auf Deutsch.', portugais: 'IMPORTANTE: escreve toda a resposta só em português.' };
 /** Rappel collé au dernier message, seulement pour le personnage : ni journal ni contrôle ne le voient. */
-export const rappelLangue = <T extends { text: string }>(turns: T[]): T[] => {
-  const t = turns[turns.length - 1], d = t && dialecte(t.text), l = t && !d && etrangere(t.text); if (!d && !l) return turns;
-  const r = l ? `${DITES[l]} Réponds entièrement en ${l}, mots doux compris. Aucun mot en français, même si tes messages d'avant le sont. ${DITES[l]}` : d === 'arabe' ? "Réponds à ce message entièrement en darija algérienne, écrite en lettres arabes. Aucune phrase et aucun mot en français. أجب بالدارجة الجزائرية فقط، وبالحروف العربية." : "Réponds à ce message entièrement en darija algérienne, écrite en lettres latines comme la personne (exemple de style : « labas hamdoulah, twahachtek bezaf, wach rak dir ? »). Aucune phrase en français, même si tes messages d'avant le sont.";
+export const rappelLangue = <T extends { text: string }>(turns: T[], p?: Perso): T[] => {
+  const t = turns[turns.length - 1], d = t && dialecte(t.text), l = t && !d && etrangere(t.text); if (!d && !l) return turns; const maroc = p === 'yasmine';
+  const r = l ? `${DITES[l]} Réponds entièrement en ${l}, mots doux compris. Aucun mot en français, même si tes messages d'avant le sont. ${DITES[l]}` : d === 'arabe' ? `Réponds à ce message entièrement en darija ${maroc ? 'marocaine' : 'algérienne'}, écrite en lettres arabes. Aucune phrase et aucun mot en français. أجب بالدارجة ${maroc ? 'المغربية' : 'الجزائرية'} فقط، وبالحروف العربية.` : `Réponds à ce message entièrement en darija ${maroc ? 'marocaine' : 'algérienne'}, écrite en lettres latines comme la personne (exemple de style : « ${maroc ? 'labas hamdoullah, twahechtek bezzaf, chno katdir daba ?' : 'labas hamdoulah, twahachtek bezaf, wach rak dir ?'} »). Aucune phrase en français, même si tes messages d'avant le sont.`;
   return [...turns.slice(0, -1), { ...t, text: `${t.text}\n\n(Consigne pour toi, pas écrite par la personne : ${r} Garde ton caractère et, si tu envoies une photo, sa balise telle quelle.)` }];
 };
 /** Photos déjà envoyées dans les tours gardés. */
