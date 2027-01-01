@@ -1,5 +1,6 @@
-// Voix → texte (2 minutes maximum), ou { texte } → texte remis au propre. Rien n'est gardé.
+// Voix → texte (2 minutes maximum), { texte } → texte remis au propre, ou { lire } → voix (mp3). Rien n'est gardé.
 import { cost, MODELS, TIDY, tidied, VOICE_PER_SECOND, voiceParts } from "../_shared/core.ts";
+import { VOIX, voixPour } from "../_shared/persos.ts";
 import { cors, db, ipHash, json, person } from "../_shared/http.ts";
 const MAX = 1_000_000; // 2 minutes à 32 kbit/s, avec de la marge
 Deno.serve(async (req) => {
@@ -15,7 +16,15 @@ Deno.serve(async (req) => {
   };
   const take = async (parts: number) => (await db.rpc("tmk_voice_take", { p_user: user.id, p_ip: await ipHash(req), p_parts: parts })).data === true;
   if ((req.headers.get("content-type") ?? "").includes("json")) {
-    const text = String((await req.json().catch(() => null))?.texte ?? "").trim();
+    const corps = await req.json().catch(() => null), lire = String(corps?.lire ?? "").trim();
+    if (lire) {
+      if (lire.length > 1000) return json({ error: "SIZE" }, 413);
+      if (!(await take(Math.ceil(lire.length / 250)))) return json({ error: "SLOW" }, 429);
+      const v = voixPour(lire, corps.perso), son = await fetch("https://api.venice.ai/api/v1/audio/speech", { method: "POST", signal: AbortSignal.timeout(25_000), headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` }, body: JSON.stringify({ ...v, input: lire, response_format: "mp3" }) }).catch(() => null);
+      if (!son?.ok) { console.error("tmk lire", son?.status ?? "timeout"); return json({ error: "BUSY" }, 503); }
+      await spend(Math.ceil(lire.length * VOIX[v.model])); return new Response(son.body, { headers: { ...cors, "Content-Type": "audio/mpeg", "Cache-Control": "no-store" } });
+    }
+    const text = String(corps?.texte ?? "").trim();
     if (!text || text.length > 4000) return json({ error: "SIZE" }, 413);
     if (!(await take(1))) return json({ error: "SLOW" }, 429);
     const res = await fetch("https://api.venice.ai/api/v1/chat/completions", { method: "POST", signal: AbortSignal.timeout(12_000), headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },

@@ -98,3 +98,25 @@ test('séduction : textes et photos du panneau', async () => {
   assert.equal(ordre('jade', [{ perso: 'jade', vue: 'xaaaaaaa', niveau: 3, texte: 'abc' }]).at(-1)[0], 'xaaaaaaa');
   const p = persoPrompt('x', 'jade', [], 1, 'MON TEXTE', 'MA PHRASE'); assert.ok(!p.includes(SEDUCTION)); assert.ok(p.indexOf('MON TEXTE') < p.indexOf('MA PHRASE') && p.indexOf('MA PHRASE') < p.indexOf(SEDUCTION_FIN)); assert.ok(persoPrompt('x', 'jade').includes(SEDUCTION));
 });
+
+test('séduction : darija et arabe repérés, le reste laissé à l’IA', async () => {
+  const { dialecte: d, rappelLangue: r } = await import('../supabase/functions/_shared/persos.ts');
+  for (const t of ['Ana Sara, wach rak dayer lyoum ?', 'labas 3lik ? twahachtek bezaf', 'n7ebek ya omri', 'kidayra', 'smiti Karim', 'salam khouya']) assert.equal(d(t), 'darija', t);
+  assert.equal(d('واش راكي؟ أنا كريم'), 'arabe');
+  for (const t of ['How are you', 'Salam, tu vas bien ce soir ma belle ?', 'Wallah tu me plais trop, envoie une photo', 'Je m’appelle Sam', 'j’ai 30 ans', 'Me llamo Carlos', 'inchallah', 'mp3', 'on se voit à 19h ou 7h', 'Hi, my name is Ana', 'La fin du film', 'ok']) assert.equal(d(t), null, t);
+  const t = [{ role: 'user', text: 'kidayra' }]; assert.match(r(t)[0].text, /darija/); assert.equal(t[0].text, 'kidayra'); const f = [{ role: 'user', text: 'Salut' }]; assert.equal(r(f), f);
+});
+
+test('séduction : autres langues repérées', async () => {
+  const { etrangere: e } = await import('../supabase/functions/_shared/persos.ts');
+  for (const [t, l] of [['How are you', 'anglais'], ["How are you tonight? I'm Sam", 'anglais'], ['Me llamo Carlos, mándame una foto', 'espagnol'], ['Ciao bella, come stai?', 'italien'], ['Ich heiße Paul, wie geht es dir?', 'allemand'], ['Send me a photo', 'anglais'], ['Hi', 'anglais']]) assert.equal(e(t), l, t);
+  for (const t of ['Salut', 'Je m’appelle Sam, tu me plais', 'T’es trop sexy', 'Tu fais quoi ce soir ?', 'Envoie une photo', 'J’ai envie de toi', 'Non', 'Ok', 'Oui bébé', 'Sam', 'T’es là ?', 'Love you bébé, tu me manques', 'Et toi ?', 'Continue', 'Embrasse-moi partout', 'On se voit où ?', 'Mon cœur', 'Hmm']) assert.equal(e(t), null, t);
+});
+
+test('lecture : morceaux, parole et voix', async () => {
+  const { morceaux, parole } = await import('../lire.js'), { voixPour: v, VOIX } = await import('../supabase/functions/_shared/persos.ts'), { PROFILS } = await import('../seduction.js');
+  const long = 'Une phrase assez longue pour remplir un morceau, avec des mots. '.repeat(40); const m = morceaux(long); assert.ok(m.length > 3 && m.every((x) => x.length <= 400)); assert.equal(m.join(' '), long.trim()); assert.deepEqual(morceaux('Salut.'), ['Salut.']); assert.ok(morceaux('x'.repeat(950)).every((x) => x.length <= 400));
+  assert.equal(parole('## Titre\n\n- **Gras** 😏 et [lien](https://x.fr)\nFin.'), 'Titre. Gras et lien. Fin.');
+  assert.deepEqual(v('Salut, ça va ?'), { model: 'tts-kokoro', voice: 'ff_siwis' }); assert.equal(v('How are you').model, 'tts-xai-v1'); assert.equal(v('Salut', 'toString').voice, 'ff_siwis');
+  assert.equal(new Set(Object.keys(PROFILS).map((k) => v('Salut', k).voice)).size, Object.keys(PROFILS).length); assert.ok(VOIX['tts-kokoro']);
+});

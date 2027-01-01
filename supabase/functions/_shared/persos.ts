@@ -103,5 +103,41 @@ ${SEDUCTION_FIN}
 
 ${LOCK_PROMPT}`;
 };
+const FORTS = /^(wach|wech rak|kidayer|kidayra|ki?dayr|labas|labess|bghit|bghiti|nebghi|nebghik|rani|raki|rakom|chkoun|chnou|chno|wachnou|kifach|3lach|alach|smiti|smitek|twahacht\w*|twa7acht\w*|nhe?bb?e?k|n7e?bb?e?k|hamdoulah|hamdoulil+ah|bezaf|bezzaf|bzaf|mlih|mli7a?|mliha|zwina?|ghir|derwak|dork|lyoum|ghodwa)$/, MOYENS = /^(ana|nta|nti|ntiya|rak|dayer|dayra|dir|diri|hada|hadi|bach|fin|win|men|salam|khouya|khti|sahbi|hbibi|habibi|hbiba|omri|wallah|inchallah|kayen|makach|3la|fi|ya)$/;
+/** Arabe (lettres arabes) ou darija en lettres latines : repérés ici, car l'IA retombe sinon en français. */
+export function dialecte(texte: string): 'arabe' | 'darija' | null {
+  if ((texte.match(/[\u0600-\u06FF]/g) ?? []).length >= 2) return 'arabe';
+  const mots = texte.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+/g) ?? [];
+  const chiffres = mots.filter((m) => /[a-z]/.test(m) && /^[a-z]*[379][a-z]+[a-z379]*$|^[a-z]{2,}[379]$/.test(m) && !/^(mp3|mp4|[a-z]\d+)$/.test(m)).length, n = mots.reduce((s, m) => s + (FORTS.test(m) ? 2 : MOYENS.test(m) ? 1 : 0), chiffres * 2);
+  return n >= 2 && n * 3 >= mots.length ? 'darija' : null;
+}
+const COURANTS: [string, string][] = [
+  ['français', 'je tu il elle on nous vous ils le la les un une des du et est es suis ai as a ca c j t qu que qui quoi comment pourquoi pas ne me te se moi toi mon ma ton ta avec pour dans sur bien salut bonjour bonsoir oui non merci ce cette fais veux peux trop envie belle appelle envoie manques plais'],
+  ['anglais', 'i you he she we they the a an is are am m re s my your me what how who why where do does don t not and or to of in on with for hello hi hey yes no thanks want love name tonight good like can send so this that it'],
+  ['espagnol', 'yo tu el ella nosotros los las un una es soy eres estoy estas esta como que quien por porque donde mi me te no si y o de en con para hola gracias quiero llamo nombre muy bien guapa foto mandame eres buenas noches tienes'],
+  ['italien', 'io tu lui lei noi il lo la gli una sono sei e come che chi perche dove mi ti non si di in con per ciao grazie voglio chiamo nome molto bene bella stai sto cosa fai'],
+  ['allemand', 'ich du er sie wir ihr der die das ein eine ist bin bist wie was wer warum wo mein dein mich dich nicht ja nein und oder zu von in mit fur hallo danke will heisse name sehr gut schon geht es dir'],
+  ['portugais', 'eu voce ele ela nos o os as um uma e sou estou esta como que quem por onde meu minha me te nao sim de em com para ola oi obrigado quero chamo nome muito bem linda tudo'],
+];
+/** Langue courante du message, si ce n'est clairement pas du français. */
+export function etrangere(texte: string): string | null {
+  const mots = texte.toLowerCase().replaceAll('ß', 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z]+/g) ?? [], s = COURANTS.map(([l, m]) => { const set = new Set(m.split(' ')); return { l, n: mots.filter((x) => set.has(x)).length }; });
+  const best = s.slice(1).sort((a, b) => b.n - a.n)[0]; return best.n > s[0].n && best.n * 3 >= mots.length ? best.l : null;
+}
+/** Lecture à voix haute. Prix en millionièmes de dollar par caractère (docs.venice.ai/pricing, 01/01/2027). */
+export const VOIX = { 'tts-kokoro': 3.5, 'tts-xai-v1': 18.75 } as const;
+const TIMBRES: Record<string, string> = { lucie: 'ara', ines: 'luna', jade: 'eve', romy: 'celeste', carla: 'iris', maxime: 'leo', theo: 'sal' };
+/** Un personnage a sa voix. TMK lit le français avec « siwis », la voix libre déjà utilisée dans Malino, et les autres langues avec une voix qui les parle toutes. */
+export const voixPour = (texte: string, perso?: unknown): { model: keyof typeof VOIX; voice: string } => {
+  const p = persoOf(perso); if (p) return { model: 'tts-xai-v1', voice: TIMBRES[p] };
+  return dialecte(texte) || etrangere(texte) ? { model: 'tts-xai-v1', voice: 'ara' } : { model: 'tts-kokoro', voice: 'ff_siwis' };
+};
+const DITES: Record<string, string> = { anglais: 'IMPORTANT: write your whole reply in English only.', espagnol: 'IMPORTANTE: escribe toda tu respuesta solo en español.', italien: 'IMPORTANTE: scrivi tutta la risposta solo in italiano.', allemand: 'WICHTIG: Schreib deine ganze Antwort nur auf Deutsch.', portugais: 'IMPORTANTE: escreve toda a resposta só em português.' };
+/** Rappel collé au dernier message, seulement pour le personnage : ni journal ni contrôle ne le voient. */
+export const rappelLangue = <T extends { text: string }>(turns: T[]): T[] => {
+  const t = turns[turns.length - 1], d = t && dialecte(t.text), l = t && !d && etrangere(t.text); if (!d && !l) return turns;
+  const r = l ? `${DITES[l]} Réponds entièrement en ${l}, mots doux compris. Aucun mot en français, même si tes messages d'avant le sont. ${DITES[l]}` : d === 'arabe' ? "Réponds à ce message entièrement en darija algérienne, écrite en lettres arabes. Aucune phrase et aucun mot en français. أجب بالدارجة الجزائرية فقط، وبالحروف العربية." : "Réponds à ce message entièrement en darija algérienne, écrite en lettres latines comme la personne (exemple de style : « labas hamdoulah, twahachtek bezaf, wach rak dir ? »). Aucune phrase en français, même si tes messages d'avant le sont.";
+  return [...turns.slice(0, -1), { ...t, text: `${t.text}\n\n(Consigne pour toi, pas écrite par la personne : ${r} Garde ton caractère et, si tu envoies une photo, sa balise telle quelle.)` }];
+};
 /** Photos déjà envoyées dans les tours gardés. */
 export const vuesDe = (turns: { role: string; text: string }[]) => turns.flatMap((t) => t.role === 'assistant' ? [...t.text.matchAll(/\[photo:[a-z]+-([a-z]+)\]/g)].map((m) => m[1]) : []);

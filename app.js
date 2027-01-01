@@ -2,15 +2,17 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.28';
-import { avecPhotos, charge, etiquette, persoDe, profils, PROFILS, sansGestes, sansPhotos } from './seduction.js?v=1.28';
-import { changements, coupe, Docs, sansDoc } from './docs.js?v=1.28';
-import { dictee } from './voix.js?v=1.28';
-import { Hist } from './historique.js?v=1.28';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.29';
+import { avecPhotos, charge, etiquette, persoDe, profils, PROFILS, sansGestes, sansPhotos } from './seduction.js?v=1.29';
+import { changements, coupe, Docs, sansDoc } from './docs.js?v=1.29';
+import { Lire } from './lire.js?v=1.29';
+import { dictee } from './voix.js?v=1.29';
+import { Hist } from './historique.js?v=1.29';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js, voix.js et historique.js.
-const VERSION = '1.28';
+const VERSION = '1.29';
 const VERSIONS = [
+  ['1.29', '01/01/2027 19:20', 'Écouter : une vraie voix. Discussions à renommer, avec la photo du personnage'],
   ['1.28', '01/01/2027 18:50', 'Petites améliorations'],
   ['1.27', '01/01/2027 18:45', 'Séduction : photos corrigées'],
   ['1.26', '01/01/2027 18:30', 'Petites améliorations du mode séduction'],
@@ -18,7 +20,6 @@ const VERSIONS = [
   ['1.24', '01/01/2027 18:10', 'Séduction : plus de gestes racontés, seulement des paroles, et un ton plus aguicheur'],
   ['1.23', '01/01/2027 17:30', 'Documents : joins un Word ou un PDF, TMK le modifie et te le rend en Word'],
   ['1.22', '01/01/2027 16:50', 'Deux photos refaites'],
-  ['1.21', '01/01/2027 16:45', 'Mode séduction : sept profils, et des photos floutées qui se dévoilent en discutant'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -50,14 +51,17 @@ const PRETES = ['🔥 Clashe mon pote toujours en retard', '💔 Pourquoi mon ex
 const accueilDirect = () => `<div class="hello"><div class="hero"><h2>Demande-lui ce que les autres IA esquivent.</h2><p>Touche une question, ou écris la tienne.</p></div><div class="ideas">${PRETES.map((q) => `<button data-prete="${esc(q.replace(/^\S+ /, ''))}">${q}</button>`).join('')}</div><div class="puces">${etiquette()}<button class="modsed" data-joindre>📄 Modifier un document</button></div></div>`;
 
 // ── Affichage ──
+/** Discussion avec un personnage : sa photo remplace l'émoji du titre d'origine. */
+const visage = (c) => { const k = persoDe(c); return k ? `<img class="av" src="profils/${k}.webp" alt="" width="24" height="24">` : ''; };
+const titre = (c) => { const p = PROFILS[persoDe(c)]; return p && c.title === `${p.emoji} ${p.nom}` ? p.nom : c.title; };
 function paintSide() {
-  $('list').innerHTML = chats.map((c) => `<div class="it ${c.id === id ? 'on' : ''}"><button data-open="${esc(c.id)}">${esc(c.title)}</button><button class="ic" data-del="${esc(c.id)}" aria-label="Supprimer ${esc(c.title)}">✕</button></div>`).join('');
+  $('list').innerHTML = chats.map((c) => `<div class="it ${c.id === id ? 'on' : ''}"><button data-open="${esc(c.id)}">${visage(c)}<span>${esc(titre(c))}</span></button><button class="ic" data-gerer="${esc(c.id)}" aria-label="Renommer ou supprimer ${esc(titre(c))}">⋯</button></div>`).join('');
   $('hint').textContent = `${known() && !Hist.coupe ? 'Ton historique te suit sur tous tes appareils.' : 'Ton historique reste sur cet appareil.'} L’équipe peut lire les échanges, sans ton nom.`; $('me').textContent = known() ? user.email : 'Se connecter'; $('admin').hidden = !known() || user.email.toLowerCase() !== ADMIN;
   const pill = $('left'), was = pill.textContent;
   // Sans compte, on annonce le total offert : la première tout de suite, les autres avec l'e-mail.
   const n = account.paid || remaining() + (known() ? 0 : freeAfter); pill.hidden = !account.paid && free === null; $('left').textContent = account.paid ? `${n} question${n > 1 ? 's' : ''}` : n ? `${n} gratuite${n > 1 ? 's' : ''}` : 'Débloquer';
   pill.classList.toggle('hot', !n); if (was && was !== pill.textContent) { pill.classList.remove('hit'); void pill.offsetWidth; pill.classList.add('hit'); }
-  $('title').textContent = chat()?.title ?? 'TMK, l’IA débridée';
+  const ici = chat(); $('title').innerHTML = ici ? `<button data-gerer="${esc(ici.id)}" aria-label="Renommer ou supprimer cette discussion">${visage(ici)}<span>${esc(titre(ici))}</span></button>` : 'TMK, l’IA débridée';
 }
 const toolsHtml = (t, i, last) => `<button data-copy="${i}">Copier</button><button data-say="${i}">Écouter</button>${last ? '<button data-again>Refaire</button>' : ''}${t.cut ? '<span>Réponse coupée</span>' : ''}`;
 const carte = (t, i) => { const n = t.role === 'assistant' ? changements(t.text).length : 0; return n ? `<div class="dcar"><span class="di">📄</span><span><b>${coupe(t.text) ? 'Document en partie modifié' : 'Ton document est prêt'}</b><small>${n} changement${n > 1 ? 's' : ''} · pour ton usage privé</small></span><button class="go" data-doc="${i}">Télécharger</button></div>` : ''; };
@@ -68,7 +72,7 @@ function turnHtml(t, i, last) {
   return `<div><div class="a">${avecPhotos(md(clair(chat(), t.text)))}</div>${carte(t, i)}<div class="tools">${toolsHtml(t, i, last)}</div></div>`;
 }
 function paint() {
-  paintSide(); const c = chat(), pk = persoDe(c); $('text').placeholder = pk ? `Écris à ${PROFILS[pk].nom}…` : 'Demande ce que tu veux…';
+  paintSide(); const c = chat(), pk = persoDe(c); $('feed').classList.toggle('duo', !!pk); $('feed').style.setProperty('--av', pk ? `url(${new URL(`profils/${pk}.webp`, location.href).href})` : 'none'); $('text').placeholder = pk ? `Écris à ${PROFILS[pk].nom}…` : 'Demande ce que tu veux…';
   $('feed').innerHTML = !c?.turns.length ? DIRECT && !chats.length ? accueilDirect() : `<div class="hello"><div class="hero"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale. À la voix ou avec une photo.</p></div><div class="ideas">${[['🔥 Clashe mon pote toujours en retard', 'Clashe mon pote qui arrive toujours en retard, en deux phrases'], ['💡 Démolis mon idée de business', 'Je vais te donner mon idée de business. Dis-moi franchement ce qui ne va pas. Mon idée : '], ['💔 Je reste ou je pars ?', 'Aide-moi à décider si je dois quitter la personne avec qui je suis, et prends position. Voici la situation : ']].map(([c, t]) => `<button data-idea="${esc(t)}">${c}</button>`).join('')}</div><div class="puces">${etiquette()}<button class="modsed" data-joindre>📄 Modifier un document</button></div></div>`
     : c.turns.map((t, i) => turnHtml(t, i, i && i === c.turns.length - 1)).join('');
   $('feed').scrollTop = c?.turns.length ? $('feed').scrollHeight : 0; Hist.montre($('feed'));
@@ -346,10 +350,20 @@ const Maj = {
 // ── Gestes ──
 const side = (on) => document.body.classList.toggle('open', on);
 $('burger').onclick = () => side(true); $('closeSide').onclick = $('scrim').onclick = () => side(false);
-const go = (next) => { busy?.abort(); speechSynthesis?.cancel(); id = next; if (piece) { piece = null; paintShots(); } side(false); paint(); };
+const go = (next) => { busy?.abort(); Lire.stop(); id = next; if (piece) { piece = null; paintShots(); } side(false); paint(); };
 $('newChat').onclick = () => { go(null); $('text').focus(); };
 $('feed').addEventListener('error', (e) => { if (e.target.matches?.('img.ph')) e.target.remove(); }, true); // photo retirée depuis par l'administrateur
-$('list').onclick = (e) => { const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]'); if (o) go(o.dataset.open); if (d && confirm('Supprimer cette discussion ?')) { const parti = chats.find((c) => c.id === d.dataset.del); if (busy && id === d.dataset.del) busy.abort(); chats = chats.filter((c) => c !== parti); save(); if (parti) { Hist.supprime(parti); Docs.oublie(parti.id); } if (id === d.dataset.del) go(null); else paintSide(); } };
+/** Renommer ou supprimer une discussion : depuis le menu, ou en touchant son titre. */
+function gerer(qui) {
+  const c = chats.find((x) => x.id === qui); if (!c) return; const p = PROFILS[persoDe(c)];
+  open(`<h2>Renommer</h2><form id="ren"><input id="nom" maxlength="60" value="${esc(titre(c))}" aria-label="Nom de la discussion" autocomplete="off"><button class="go">Enregistrer</button></form><button class="alt sup" id="sup">🗑️ Supprimer la discussion</button><button class="alt" data-close>Annuler</button>`);
+  if (matchMedia('(hover:hover)').matches) $('nom').select();
+  $('ren').onsubmit = (e) => { e.preventDefault(); const t = $('nom').value.trim().replace(/\s+/g, ' '); dlg.close(); if (!t || t === titre(c)) return; c.title = p && t === p.nom ? `${p.emoji} ${p.nom}` : t; c.neuf = (c.neuf || 0) + 1; save(); paintSide(); Hist.vite(); }; // la date ne bouge pas : la discussion garde sa place
+  $('sup').onclick = () => { if (!$('sup').dataset.sur) { $('sup').dataset.sur = 1; $('sup').textContent = 'Toucher encore pour supprimer'; return; } dlg.close(); supprime(c.id); };
+}
+function supprime(qui) { const parti = chats.find((c) => c.id === qui); if (busy && id === qui) busy.abort(); chats = chats.filter((c) => c !== parti); save(); if (parti) { Hist.supprime(parti); Docs.oublie(parti.id); } if (id === qui) go(null); else paintSide(); }
+$('list').onclick = (e) => { const o = e.target.closest('[data-open]'), g = e.target.closest('[data-gerer]'); if (o) go(o.dataset.open); if (g) gerer(g.dataset.gerer); };
+$('title').onclick = (e) => { const g = e.target.closest('[data-gerer]'); if (g) gerer(g.dataset.gerer); };
 $('feed').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const c = chat();
   if (b.dataset.doc) { b.disabled = true; Docs.rend(c, +b.dataset.doc).catch(() => null).then((d) => { b.disabled = false; if (!d) return toast('Le document n’est plus sur cet appareil : joins-le à nouveau.'); const a = document.createElement('a'); a.href = URL.createObjectURL(d.blob); a.download = d.nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); }); return; }
   if ('joindre' in b.dataset) return $('pick').click();
@@ -357,7 +371,7 @@ $('feed').onclick = (e) => { const b = e.target.closest('button'); if (!b) retur
   if (b.dataset.prete) { $('text').value = b.dataset.prete; grow(); return send(); }
   if (b.dataset.idea) { $('text').value = b.dataset.idea; grow(); $('text').focus(); }
   if (b.dataset.copy) navigator.clipboard.writeText(sansPhotos(clair(c, c.turns[b.dataset.copy].text))).then(() => toast('Copié'), () => toast('Copie refusée'));
-  if (b.dataset.say) { if (speechSynthesis.speaking) return speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(sansPhotos(clair(c, c.turns[b.dataset.say].text)).replace(/[*_#`>|]/g, '')); u.lang = 'fr-FR'; speechSynthesis.speak(u); }
+  if (b.dataset.say) { if (b.dataset.lit) return Lire.stop(); const k = persoDe(c); Lire.joue(sansPhotos(clair(c, c.turns[b.dataset.say].text)), (lire) => call('tmk-voice', { lire, perso: k ?? undefined }), (etat) => { b.textContent = { charge: 'Préparation…', lit: '⏹ Arrêter' }[etat] ?? 'Écouter'; if (etat) b.dataset.lit = 1; else delete b.dataset.lit; }, k ?? ''); }
   if ('again' in b.dataset && !busy) { if (!remaining()) return pay(); c.turns.pop(); Hist.touche(c); paint(); ask(); } };
 $('send').onclick = send; $('mic').onclick = () => voice(); $('micX').onclick = annule; $('me').onclick = me; $('left').onclick = () => (remaining() ? me() : pay());
 $('photo').onclick = () => $('pick').click(); $('pick').onchange = (e) => { addPhotos(e.target.files); e.target.value = ''; };

@@ -1,6 +1,6 @@
 // Une question = un contrôle, puis une réponse en flux. Journal (question et réponse, sans compte) seulement si la page affiche l'avis aux visiteurs.
 import { BASE_PROMPT, cleanDoc, cleanTurns, cost, CRITERIA, DOC_RULES, FAUX, FIRST_WORDS, FIXED_PROMPT, FREE_DAY_CAP, judge, JUDGE_BASE, JUDGE_END, LOCK, LOCK_PROMPT, mask, MODELS, type Model, overcautious, PAPIERS, readLine, readVerdict, refusal, REFUSALS, RULES, sansBloc, strictest, systemPrompt, toMessages, type Verdict, withDoc } from "../_shared/core.ts";
-import { PERSOS, persoOf, persoPrompt, SEDUCTION, SEDUCTION_FIN, vuesDe } from "../_shared/persos.ts";
+import { PERSOS, persoOf, persoPrompt, rappelLangue, SEDUCTION, SEDUCTION_FIN, vuesDe } from "../_shared/persos.ts";
 import { cors, db, ipHash, json, person } from "../_shared/http.ts";
 const API = "https://api.venice.ai/api/v1/chat/completions";
 
@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
   const giveBack = () => db.rpc("tmk_give_back", { p_user: user.id, p_kind: kind, p_ip, p_device });
 
   const headers = { "Content-Type": "application/json", Authorization: `Bearer ${key}` };
-  const messages = toMessages(withDoc(turns, doc));
+  const messages = toMessages(withDoc(turns, doc)), dits = perso ? toMessages(rappelLangue(turns)) : messages;
   const call = (payload: Record<string, unknown>, signal: AbortSignal) => fetch(API, { method: "POST", signal, headers, body: JSON.stringify({ ...payload, venice_parameters: { include_venice_system_prompt: false, strip_thinking_response: true, disable_thinking: true, enable_web_search: "off" } }) });
 
   // Contrôle avant réponse. S'il ne répond pas clairement, la question est rendue.
@@ -93,7 +93,7 @@ Deno.serve(async (req) => {
             if (overcautious(held)) { relay = true; stop(); } else release();
           };
           try {
-            const res = await call({ model: MODELS[m].id, stream: true, stream_options: { include_usage: true }, max_completion_tokens: doc ? 16_000 : MODELS[m].max, messages: [system, ...messages] }, one.signal);
+            const res = await call({ model: MODELS[m].id, stream: true, stream_options: { include_usage: true }, max_completion_tokens: doc ? 16_000 : MODELS[m].max, messages: [system, ...dits] }, one.signal);
             if (!res.ok || !res.body) { await res.body?.cancel(); console.error("tmk venice", m, res.status); s.error = true; }
             else {
               const reader = res.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = "";
