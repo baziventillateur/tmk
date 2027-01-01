@@ -75,7 +75,7 @@ Deno.serve(async (req) => {
           await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 1, p_cost: spent, p_free: kind === "free" }); await note(); c.close(); return;
         }
         const today = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeZone: "Europe/Paris" }).format(new Date());
-        const system = { role: "system", content: perso ? persoPrompt(today, perso, vuesDe(turns)) : systemPrompt(today, setting("prompt"), setting("regles"), setting("fixe")) };
+        const system = { role: "system", content: perso ? persoPrompt(today, perso, vuesDe(turns), turns.filter((x) => x.role === "user").length, setting("seduction")) : systemPrompt(today, setting("prompt"), setting("regles"), setting("fixe")) };
         // Écrit la réponse d'un modèle. « guard » : le début est retenu, et rien n'est montré si un relais est préférable.
         const answer = async (m: Model, guard: boolean) => {
           const s = { input: 0, output: 0, error: false }; const one = new AbortController(); const stop = () => one.abort();

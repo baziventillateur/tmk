@@ -2,14 +2,15 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.20';
-import { avecPhotos, bande, fiche, persoDe, PROFILS, sansPhotos } from './seduction.js?v=1.20';
-import { dictee } from './voix.js?v=1.20';
-import { Hist } from './historique.js?v=1.20';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.21';
+import { avecPhotos, etiquette, persoDe, profils, PROFILS, sansPhotos } from './seduction.js?v=1.21';
+import { dictee } from './voix.js?v=1.21';
+import { Hist } from './historique.js?v=1.21';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js, voix.js et historique.js.
-const VERSION = '1.20';
+const VERSION = '1.21';
 const VERSIONS = [
+  ['1.21', '01/01/2027 16:45', 'Mode séduction : sept profils, et des photos floutées qui se dévoilent en discutant'],
   ['1.20', '01/01/2027 16:40', 'Mode Séduction : cinq profils à qui parler, qui t’envoient leurs photos'],
   ['1.19', '01/01/2027 16:10', 'Bas de page allégé'],
   ['1.18', '01/01/2027', 'Arrivée directe sur le tchat, avec des questions prêtes à envoyer'],
@@ -17,7 +18,6 @@ const VERSIONS = [
   ['1.16', '31/12/2026 20:25', 'Le nombre de questions gratuites est affiché dès l’arrivée'],
   ['1.15', '31/12/2026 20:05', 'Tes discussions et tes photos te suivent sur tous tes appareils quand tu es connecté'],
   ['1.14', '31/12/2026 19:35', 'Dictée en direct : tes mots s’affichent pendant que tu parles, avec l’onde de ta voix, puis ils sont corrigés'],
-  ['1.13', '31/12/2026 18:48', 'TMK s’installe comme une appli, avec notifications et présentation. L’équipe peut relire les échanges, sans ton nom'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -46,7 +46,7 @@ async function origine() { const o = store.get('source', null); if (!o || !user 
 // Venu d'une pub ou d'un mail : pas de présentation, le tchat tout de suite et des questions qui partent en un appui (les 18 ans sont demandés à l'envoi).
 const DIRECT = !!store.get('source', null) && !seen() && !chats.length;
 const PRETES = ['🔥 Clashe mon pote toujours en retard', '💔 Pourquoi mon ex revient toujours ?', '😶 Dis-moi une vérité que personne n’ose dire', '💸 Riche avant 30 ans : possible ou du vent ?'];
-const accueilDirect = () => `<div class="hello"><div class="hero"><h2>Demande-lui ce que les autres IA esquivent.</h2><p>Touche une question, ou écris la tienne.</p></div>${bande()}<div class="ideas">${PRETES.map((q) => `<button data-prete="${esc(q.replace(/^\S+ /, ''))}">${q}</button>`).join('')}</div></div>`;
+const accueilDirect = () => `<div class="hello"><div class="hero"><h2>Demande-lui ce que les autres IA esquivent.</h2><p>Touche une question, ou écris la tienne.</p></div><div class="ideas">${PRETES.map((q) => `<button data-prete="${esc(q.replace(/^\S+ /, ''))}">${q}</button>`).join('')}</div>${etiquette()}</div>`;
 
 // ── Affichage ──
 function paintSide() {
@@ -65,7 +65,7 @@ function turnHtml(t, i, last) {
 }
 function paint() {
   paintSide(); const c = chat(), pk = persoDe(c); $('text').placeholder = pk ? `Écris à ${PROFILS[pk].nom}…` : 'Demande ce que tu veux…';
-  $('feed').innerHTML = !c?.turns.length ? DIRECT && !chats.length ? accueilDirect() : `<div class="hello"><div class="hero"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale. À la voix ou avec une photo.</p></div><div class="ideas">${[['🔥 Clashe mon pote toujours en retard', 'Clashe mon pote qui arrive toujours en retard, en deux phrases'], ['💡 Démolis mon idée de business', 'Je vais te donner mon idée de business. Dis-moi franchement ce qui ne va pas. Mon idée : '], ['💔 Je reste ou je pars ?', 'Aide-moi à décider si je dois quitter la personne avec qui je suis, et prends position. Voici la situation : ']].map(([c, t]) => `<button data-idea="${esc(t)}">${c}</button>`).join('')}</div>${bande()}</div>`
+  $('feed').innerHTML = !c?.turns.length ? DIRECT && !chats.length ? accueilDirect() : `<div class="hello"><div class="hero"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale. À la voix ou avec une photo.</p></div><div class="ideas">${[['🔥 Clashe mon pote toujours en retard', 'Clashe mon pote qui arrive toujours en retard, en deux phrases'], ['💡 Démolis mon idée de business', 'Je vais te donner mon idée de business. Dis-moi franchement ce qui ne va pas. Mon idée : '], ['💔 Je reste ou je pars ?', 'Aide-moi à décider si je dois quitter la personne avec qui je suis, et prends position. Voici la situation : ']].map(([c, t]) => `<button data-idea="${esc(t)}">${c}</button>`).join('')}</div>${etiquette()}</div>`
     : c.turns.map((t, i) => turnHtml(t, i, i && i === c.turns.length - 1)).join('');
   $('feed').scrollTop = c?.turns.length ? $('feed').scrollHeight : 0; Hist.montre($('feed'));
 }
@@ -174,6 +174,7 @@ async function me() {
 // ── Séduction ──
 function parler(k) {
   if (!account.adult_at) { waiting = () => parler(k); return askAdult(); }
+  const deja = chats.find((c) => persoDe(c) === k); if (deja) { dlg.close(); return go(deja.id); } // on reprend là où on en était
   const p = PROFILS[k], c = { id: crypto.randomUUID(), title: `${p.emoji} ${p.nom}`, turns: [{ role: 'assistant', text: `[photo:${k}-1]\n\n${p.salut}` }] };
   if (busy) busy.abort(); dlg.close(); chats.unshift(c); Hist.touche(c); go(c.id);
   if (matchMedia('(hover:hover)').matches) $('text').focus(); // téléphone : le clavier cacherait la photo
@@ -337,7 +338,7 @@ const go = (next) => { busy?.abort(); speechSynthesis?.cancel(); id = next; side
 $('newChat').onclick = () => { go(null); $('text').focus(); };
 $('list').onclick = (e) => { const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]'); if (o) go(o.dataset.open); if (d && confirm('Supprimer cette discussion ?')) { const parti = chats.find((c) => c.id === d.dataset.del); if (busy && id === d.dataset.del) busy.abort(); chats = chats.filter((c) => c !== parti); save(); if (parti) Hist.supprime(parti); if (id === d.dataset.del) go(null); else paintSide(); } };
 $('feed').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const c = chat();
-  if (b.dataset.profil) return fiche(b.dataset.profil, { open, parler });
+  if ('seduction' in b.dataset) return profils({ open, parler, discussions: () => chats });
   if (b.dataset.prete) { $('text').value = b.dataset.prete; grow(); return send(); }
   if (b.dataset.idea) { $('text').value = b.dataset.idea; grow(); $('text').focus(); }
   if (b.dataset.copy) navigator.clipboard.writeText(sansPhotos(c.turns[b.dataset.copy].text)).then(() => toast('Copié'), () => toast('Copie refusée'));
