@@ -1,5 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from '../config.js';
+import { charge, NIVEAUX, PROFILS, url, vuesDe } from '../seduction.js?v=1.26';
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY), $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const toast = (t) => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 3200); };
@@ -63,7 +64,35 @@ const MSG = {
   refus_aide: ['Quand la personne semble en danger', 'Si tu retires le 3114, il est rajouté à la fin.'],
 };
 const origin = (k) => k === 'prompt' ? texts.origine : k.startsWith('refus_') ? texts.refus[k.slice(6)] ?? '' : texts[k] ?? '', current = (k) => saved[k]?.texte ?? origin(k);
-const FIELDS = { ...TEXTS, ...MSG };
+const FIELDS = { ...TEXTS, ...MSG, seduction: [], ...Object.fromEntries(Object.keys(PROFILS).map((k) => [`seduction_${k}`, []])) };
+// Mode séduction : une consigne générale, puis chaque profil avec son caractère, sa consigne en plus et ses photos.
+let vues = [], openPerso = null;
+function seductionBox() {
+  if (!texts?.persos) return '';
+  const field = (k, title, max, hint) => `<textarea class="long short" maxlength="${max}" aria-label="${title}" placeholder="${hint}">${esc(draft[k] ?? current(k))}</textarea><div class="acts" style="margin:8px 0 0"><button class="btn main" data-save>Enregistrer</button><button class="btn" data-reset>${max > 1500 ? 'Remettre le texte d’origine' : 'Effacer'}</button></div>`;
+  const perso = ([k, p]) => { const l = vuesDe(k), a = `seduction_${k}`; return `<details class="user pers" data-perso="${k}" ${openPerso === k ? 'open' : ''}><summary><span><img src="../profils/${k}.webp" alt="" width="36" height="48"><b>${p.nom}, ${p.age} ans</b></span><small>${p.emoji} ${p.style}</small><small>${l.length} photos</small><small>${saved[a] ? 'Consigne ajoutée' : ''}</small></summary>
+    ${NIVEAUX.map((n, i) => `<h3>${n} <small>${l.filter((x) => x[1] === i).length}</small></h3><div class="vues">${l.filter((x) => x[1] === i).map(([v]) => { const aj = vues.find((x) => x.perso === k && x.vue === v); return `<figure><a href="${url(k, v)}" target="_blank" rel="noopener"><img src="${url(k, v)}" alt="${esc(aj?.texte ?? `${p.nom}, ${v}`)}" loading="lazy" width="96" height="128"></a>${aj ? `<button class="btn" data-vuedel="${v}">Retirer</button>` : ''}</figure>`; }).join('')}</div>`).join('')}
+    <h3>➕ Ajouter une photo</h3><p class="note">Visible par tout le monde. Un personnage inventé, ou une personne majeure qui a donné son accord. Pas de nu.</p>
+    <div class="ajout"><input type="file" accept="image/*" aria-label="Photo"><select aria-label="Niveau">${NIVEAUX.map((n, i) => `<option value="${i}">${n}</option>`).join('')}</select><input type="text" maxlength="120" placeholder="Ce qu’on voit : en robe rouge, au bord de l’eau" aria-label="Description"><button class="btn main" data-vueadd>Ajouter</button></div>
+    <div data-key="${a}"><h3>✏️ Consigne en plus pour ${p.nom}</h3><p class="note">Une ou deux phrases. Elles passent après la consigne générale.</p>${field(a, `Consigne pour ${p.nom}`, 1500, 'Exemple : tu adores la moto et tu proposes toujours une virée de nuit.')}</div>
+    <details class="lock"><summary>Son caractère</summary><pre>${esc(texts.persos[k])}</pre></details></details>`; };
+  return `<section id="seduc"><h2>😏 Mode séduction</h2><p class="note">Touche un profil pour voir ses photos, en ajouter et orienter ses réponses.</p>${Object.entries(PROFILS).map(perso).join('')}
+    <div class="txt" data-key="seduction"><h3>✏️ Consigne générale, pour tous les profils</h3><p class="note">Le ton et le rythme. Actif dès le message suivant.${saved.seduction ? ` Modifié le ${day(saved.seduction.le)}.` : ''}</p>${field('seduction', 'Consigne générale', 6000, '')}</div>
+    <details class="lock"><summary>🔒 Toujours ajouté à la fin</summary><pre>${esc(texts.seduction_fin)}</pre></details></section>`;
+}
+/** Photo recadrée en portrait 3:4 et allégée avant l'envoi. */
+async function portrait(f) {
+  const b = await createImageBitmap(f, { imageOrientation: 'from-image' }), r = Math.min(b.width / 3, b.height / 4), w = r * 3, h = r * 4, c = document.createElement('canvas'); c.width = 864; c.height = 1152;
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 864, 1152); x.drawImage(b, (b.width - w) / 2, (b.height - h) * .3, w, h, 0, 0, 864, 1152); return new Promise((ok) => c.toBlob(ok, 'image/jpeg', .86));
+}
+async function ajoute(b) {
+  const box = b.closest('[data-perso]'), k = box.dataset.perso, [file, texte] = box.querySelectorAll('.ajout input'), niveau = Number(box.querySelector('.ajout select').value), f = file.files[0], t = texte.value.trim();
+  if (!f) return toast('Choisis d’abord une photo.'); if (t.length < 3) return toast('Décris la photo en quelques mots : le personnage s’en sert pour l’envoyer.');
+  b.disabled = true; b.textContent = 'Envoi…'; const v = 'x' + [...crypto.getRandomValues(new Uint8Array(7))].map((n) => String.fromCharCode(97 + n % 26)).join(''), nom = `${k}-${v}`, bac = sb.storage.from('tmk-profils');
+  let img; try { img = await portrait(f); } catch { b.disabled = false; b.textContent = 'Ajouter'; return toast('Photo illisible.'); }
+  const { error } = await bac.upload(nom, img, { contentType: 'image/jpeg', cacheControl: '31536000' });
+  if (error || !await act('tmk_panel_vue', { p_perso: k, p_vue: v, p_niveau: niveau, p_texte: t }, 'Photo ajoutée.')) { if (!error) await bac.remove([nom]); else toast('Envoi impossible. Réessaie.'); b.disabled = false; b.textContent = 'Ajouter'; }
+}
 const lock = (k) => `<details class="lock"><summary>🔒 Le verrou</summary><p class="note" style="margin-top:6px">${k === 'regles' ? 'Ajouté après ta version si tu modifies « Limites de sécurité ».' : 'Second contrôle, séparé, lancé si tu modifies « Lu avant » ou « Lu après ». S’il bloque, la question est bloquée.'} Seul texte non modifiable ici.</p><pre>${esc(k === 'regles' ? texts.verrou_reponse : texts.verrou)}</pre></details>`;
 function textBoxes() {
   if (!texts) return `<section><h2>Consignes de l'IA</h2><p class="empty">Consignes indisponibles. Touche « Actualiser ».</p></section>`;
@@ -76,13 +105,13 @@ function textBoxes() {
     <section><h2>Consignes de l'IA</h2><p class="note">Comment TMK répond. Trois textes, lus dans cet ordre.</p>${['prompt', 'regles', 'fixe'].map(box).join('')}${lock('regles')}</section>` + `<section><h2>Messages de refus</h2><p class="note">Ce que TMK écrit quand il bloque. Mets tes propres mots.</p>${Object.entries(MSG).map(([k, [title, note]]) => fold(k, title, note, 1500)).join('')}</section>`;
 }
 function paint() {
-  $('page').innerHTML = summary() + fromBox() + `<section><h2>Inscrits</h2><div class="tool"><input id="q" type="search" placeholder="Chercher un e-mail" aria-label="Chercher un e-mail" value="${esc(query)}"><select id="sort" aria-label="Trier">${[['last_at', 'Récents'], ['cout', 'Coût IA'], ['asked', 'Questions'], ['cents', 'Payé']].map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="users">${userRows()}</div></section>` + logBox() + buys() + pushBox() + textBoxes(); sync();
+  $('page').innerHTML = summary() + fromBox() + `<section><h2>Inscrits</h2><div class="tool"><input id="q" type="search" placeholder="Chercher un e-mail" aria-label="Chercher un e-mail" value="${esc(query)}"><select id="sort" aria-label="Trier">${[['last_at', 'Récents'], ['cout', 'Coût IA'], ['asked', 'Questions'], ['cents', 'Payé']].map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="users">${userRows()}</div></section>` + logBox() + buys() + pushBox() + seductionBox() + textBoxes(); sync();
 }
 const gate = (t, link = 'Ouvrir TMK et me connecter') => { $('page').innerHTML = `<section><h2>Accès réservé</h2><p class="note">${esc(t)}</p><a class="btn" style="display:inline-block;text-decoration:none;color:inherit" href="../">${link}</a></section>`; };
 async function load() {
   const { data: s } = await sb.auth.getSession();
   if (!s.session || s.session.user.is_anonymous) return gate('Connecte-toi d’abord sur TMK avec ton adresse d’administrateur, puis reviens ici.');
-  const [p, x, r, g, n, f] = await Promise.all([sb.rpc('tmk_panel'), sb.rpc('tmk_panel_texts'), fetch(`${SUPABASE_URL}/functions/v1/tmk-chat`, { method: 'POST', body: '{"admin":"textes"}', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s.session.access_token}`, 'Content-Type': 'application/json' } }).then((x) => x.ok ? x.json() : null).catch(() => null), sb.rpc('tmk_panel_log', { p_blocked: logBad, p_find: logFind, p_limit: logAll ? 300 : 9 }), edge('tmk-push', { panneau: true }), sb.rpc('tmk_panel_sources')]); push = n ?? push; if (!f.error) from = f.data ?? [];
+  const [p, x, r, g, n, f] = await Promise.all([sb.rpc('tmk_panel'), sb.rpc('tmk_panel_texts'), fetch(`${SUPABASE_URL}/functions/v1/tmk-chat`, { method: 'POST', body: '{"admin":"textes"}', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s.session.access_token}`, 'Content-Type': 'application/json' } }).then((x) => x.ok ? x.json() : null).catch(() => null), sb.rpc('tmk_panel_log', { p_blocked: logBad, p_find: logFind, p_limit: logAll ? 300 : 9 }), edge('tmk-push', { panneau: true }), sb.rpc('tmk_panel_sources'), charge(sb).then((l) => { vues = l; }).catch(() => {})]); push = n ?? push; if (!f.error) from = f.data ?? [];
   if (p.error) { if (/FORBIDDEN/.test(p.error.message)) return gate('Ce compte n’est pas administrateur.'); if (data) return toast('Actualisation impossible. Vérifie ta connexion.'); return gate('Le panneau ne répond pas. Vérifie ta connexion, puis recharge la page.', 'Retour à TMK'); }
   data = p.data; if (!g.error) log = g.data; if (!x.error) saved = x.data; texts = r ?? texts; paint();
 }
@@ -97,6 +126,7 @@ const sync = () => document.querySelectorAll('[data-key]').forEach((x) => { cons
 $('reload').onclick = async () => { $('reload').disabled = true; await load().catch(() => toast('Actualisation impossible.')); $('reload').disabled = false; };
 $('page').addEventListener('input', (e) => { if (e.target.id === 'pushT') pushDraft.titre = e.target.value; if (e.target.id === 'pushB') pushDraft.texte = e.target.value; if (e.target.id === 'logQ') { logFind = e.target.value; clearTimeout(loadLog.t); loadLog.t = setTimeout(loadLog, 300); } if (e.target.id === 'logF') { logBad = !!e.target.value; loadLog(); } if (e.target.id === 'q') { query = e.target.value; $('users').innerHTML = userRows(); } if (e.target.id === 'sort') { sort = e.target.value; $('users').innerHTML = userRows(); } const k = e.target.closest('[data-key]')?.dataset.key; if (k) { draft[k] = e.target.value; sync(); } });
 $('page').addEventListener('toggle', (e) => { const m = e.target.dataset?.key; if (m) { openMsg = e.target.open ? m : openMsg === m ? null : openMsg; if (e.target.open) fit(e.target.querySelector('textarea')); }
+  const pk = e.target.dataset?.perso; if (pk) { openPerso = e.target.open ? pk : openPerso === pk ? null : openPerso; if (e.target.open) fit(e.target.querySelector('textarea')); }
   const u = e.target.dataset?.user; if (u) open = e.target.open ? u : open === u ? null : open; }, true);
 $('page').addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return; const id = b.closest('[data-user]')?.dataset.user;
@@ -109,6 +139,8 @@ $('page').addEventListener('click', async (e) => {
     b.disabled = true; const r = await edge('tmk-push', { envoyer: { titre, texte, essai } }); if (r && !essai && r.sent) pushDraft.titre = pushDraft.texte = ''; await load();
     toast(!r ? 'Envoi impossible.' : r.sent ? `Envoyé à ${r.sent} appareil${r.sent > 1 ? 's' : ''}.` : 'Aucun appareil. Active d’abord les notifications sur TMK.');
   }
+  else if ('vueadd' in b.dataset) await ajoute(b);
+  else if (b.dataset.vuedel) { if (!sure(b, 'Confirmer')) return; const k = b.closest('[data-perso]').dataset.perso, v = b.dataset.vuedel; b.disabled = true; if (await act('tmk_panel_vue', { p_perso: k, p_vue: v }, 'Photo retirée.')) await sb.storage.from('tmk-profils').remove([`${k}-${v}`]); else b.disabled = false; }
   else if (b.id === 'logMore') { logAll = !logAll; await loadLog(); }
   else if (b.dataset.logdel) { if (sure(b, 'Confirmer')) { b.disabled = true; await act('tmk_panel_log_clear', { p_id: Number(b.dataset.logdel) }, 'Échange effacé.'); } }
   else if (b.id === 'logClear') { if (sure(b, 'Confirmer : tout effacer')) { b.disabled = true; await act('tmk_panel_log_clear', {}, 'Journal vidé.'); } }

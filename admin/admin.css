@@ -16,3 +16,7 @@ body.adm{overflow:auto;height:auto}.adm header{position:sticky;top:0;z-index:2}.
 #log summary{grid-template-columns:minmax(0,1fr) auto;align-items:baseline}#log summary i{color:var(--soft)}.qa{background:var(--paper);border-radius:10px;padding:9px 11px;margin:0 2px 8px;font-size:13.5px;line-height:1.45;max-height:340px;overflow:auto}.qa b{font-size:12px;color:var(--soft)}.qa p{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}.qa p:last-child{margin:0}
 
 .src>div{display:grid;grid-template-columns:minmax(0,2.3fr) .8fr .7fr .8fr .7fr;gap:6px;padding:7px 2px;border-top:1px solid var(--line);font-size:13px;align-items:center}.src>div>*{text-align:right}.src>div>:first-child{text-align:left;overflow-wrap:anywhere}.src .h{border:0;font-size:11px;color:var(--soft)}
+
+.pers summary{align-items:center}.pers summary span{display:flex;align-items:center;gap:9px}.pers summary img{border-radius:8px;object-fit:cover}.pers h3 small{color:var(--soft);font-weight:400}.long.short{min-height:84px}
+.vues{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}.vues figure{flex:none;width:96px;margin:0}.vues img{display:block;width:96px;height:128px;object-fit:cover;border-radius:10px;background:var(--line)}.vues .btn{width:100%;margin-top:4px;padding:4px;font-size:12px;min-height:30px}
+.ajout{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}.ajout input{min-width:0;width:100%}.ajout input[type=file]{font-size:13px;padding:6px}

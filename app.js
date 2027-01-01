@@ -2,15 +2,16 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.25';
-import { avecPhotos, etiquette, persoDe, profils, PROFILS, sansGestes, sansPhotos } from './seduction.js?v=1.25';
-import { changements, coupe, Docs, sansDoc } from './docs.js?v=1.25';
-import { dictee } from './voix.js?v=1.25';
-import { Hist } from './historique.js?v=1.25';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.26';
+import { avecPhotos, charge, etiquette, persoDe, profils, PROFILS, sansGestes, sansPhotos } from './seduction.js?v=1.26';
+import { changements, coupe, Docs, sansDoc } from './docs.js?v=1.26';
+import { dictee } from './voix.js?v=1.26';
+import { Hist } from './historique.js?v=1.26';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js, voix.js et historique.js.
-const VERSION = '1.25';
+const VERSION = '1.26';
 const VERSIONS = [
+  ['1.26', '01/01/2027 18:45', 'Petites améliorations du mode séduction'],
   ['1.25', '01/01/2027 18:25', 'Séduction : 15 photos par profil, rangées en trois niveaux'],
   ['1.24', '01/01/2027 18:10', 'Séduction : plus de gestes racontés, seulement des paroles, et un ton plus aguicheur'],
   ['1.23', '01/01/2027 17:30', 'Documents : joins un Word ou un PDF, TMK le modifie et te le rend en Word'],
@@ -18,7 +19,6 @@ const VERSIONS = [
   ['1.21', '01/01/2027 16:45', 'Mode séduction : sept profils, et des photos floutées qui se dévoilent en discutant'],
   ['1.20', '01/01/2027 16:40', 'Mode Séduction : cinq profils à qui parler, qui t’envoient leurs photos'],
   ['1.19', '01/01/2027 16:10', 'Bas de page allégé'],
-  ['1.18', '01/01/2027', 'Arrivée directe sur le tchat, avec des questions prêtes à envoyer'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -348,11 +348,12 @@ const side = (on) => document.body.classList.toggle('open', on);
 $('burger').onclick = () => side(true); $('closeSide').onclick = $('scrim').onclick = () => side(false);
 const go = (next) => { busy?.abort(); speechSynthesis?.cancel(); id = next; if (piece) { piece = null; paintShots(); } side(false); paint(); };
 $('newChat').onclick = () => { go(null); $('text').focus(); };
+$('feed').addEventListener('error', (e) => { if (e.target.matches?.('img.ph')) e.target.remove(); }, true); // photo retirée depuis par l'administrateur
 $('list').onclick = (e) => { const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]'); if (o) go(o.dataset.open); if (d && confirm('Supprimer cette discussion ?')) { const parti = chats.find((c) => c.id === d.dataset.del); if (busy && id === d.dataset.del) busy.abort(); chats = chats.filter((c) => c !== parti); save(); if (parti) { Hist.supprime(parti); Docs.oublie(parti.id); } if (id === d.dataset.del) go(null); else paintSide(); } };
 $('feed').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const c = chat();
   if (b.dataset.doc) { b.disabled = true; Docs.rend(c, +b.dataset.doc).catch(() => null).then((d) => { b.disabled = false; if (!d) return toast('Le document n’est plus sur cet appareil : joins-le à nouveau.'); const a = document.createElement('a'); a.href = URL.createObjectURL(d.blob); a.download = d.nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); }); return; }
   if ('joindre' in b.dataset) return $('pick').click();
-  if ('seduction' in b.dataset) return profils({ open, parler, discussions: () => chats });
+  if ('seduction' in b.dataset) return profils({ open, parler, discussions: () => chats, charge: () => charge(sb) });
   if (b.dataset.prete) { $('text').value = b.dataset.prete; grow(); return send(); }
   if (b.dataset.idea) { $('text').value = b.dataset.idea; grow(); $('text').focus(); }
   if (b.dataset.copy) navigator.clipboard.writeText(sansPhotos(clair(c, c.turns[b.dataset.copy].text))).then(() => toast('Copié'), () => toast('Copie refusée'));

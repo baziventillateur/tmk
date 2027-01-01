@@ -89,3 +89,11 @@ test('séduction : aucun geste raconté, seulement des paroles', async () => {
   assert.equal(g('_Je m’approche doucement_\n\nBébé…\n\n[photo:lucie-soiree]'), 'Bébé…\n\n[photo:lucie-soiree]'); assert.equal(g('*je souris*'), 'je souris');
   assert.equal(g('Viens. *je me rap', false), 'Viens.'); assert.equal(g('*je me', false), '');
 });
+
+test('séduction : textes et photos du panneau', async () => {
+  const { persoPrompt, ordre, NIVEAUX, SEDUCTION, SEDUCTION_FIN, SECRETES } = await import('../supabase/functions/_shared/persos.ts'), { RANGS } = await import('../seduction.js');
+  for (const k of Object.keys(RANGS)) { const n = RANGS[k].map((l) => l.split(' ').length); assert.deepEqual(NIVEAUX[k], [n[0], n[0] + n[1]]); assert.deepEqual(ordre(k), SECRETES[k]); }
+  const a = [{ perso: 'jade', vue: 'xabcdefg', niveau: 0, texte: 'en robe verte' }];
+  assert.match(persoPrompt('x', 'jade', [], 2, '', '', a), /jade-xabcdefg\] \(en robe verte\)/); assert.doesNotMatch(persoPrompt('x', 'lucie', [], 2, '', '', a), /xabcdefg/);
+  const p = persoPrompt('x', 'jade', [], 1, 'MON TEXTE', 'MA PHRASE'); assert.ok(!p.includes(SEDUCTION)); assert.ok(p.indexOf('MON TEXTE') < p.indexOf('MA PHRASE') && p.indexOf('MA PHRASE') < p.indexOf(SEDUCTION_FIN)); assert.ok(persoPrompt('x', 'jade').includes(SEDUCTION));
+});

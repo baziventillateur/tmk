@@ -1,6 +1,6 @@
 // Une question = un contrôle, puis une réponse en flux. Journal (question et réponse, sans compte) seulement si la page affiche l'avis aux visiteurs.
 import { BASE_PROMPT, cleanDoc, cleanTurns, cost, CRITERIA, DOC_RULES, FAUX, FIRST_WORDS, FIXED_PROMPT, FREE_DAY_CAP, judge, JUDGE_BASE, JUDGE_END, LOCK, LOCK_PROMPT, mask, MODELS, type Model, overcautious, PAPIERS, readLine, readVerdict, refusal, REFUSALS, RULES, sansBloc, strictest, systemPrompt, toMessages, type Verdict, withDoc } from "../_shared/core.ts";
-import { persoOf, persoPrompt, vuesDe } from "../_shared/persos.ts";
+import { PERSOS, persoOf, persoPrompt, SEDUCTION, SEDUCTION_FIN, vuesDe } from "../_shared/persos.ts";
 import { cors, db, ipHash, json, person } from "../_shared/http.ts";
 const API = "https://api.venice.ai/api/v1/chat/completions";
 
@@ -13,7 +13,7 @@ Deno.serve(async (req) => {
   // Panneau d'administration : textes réellement utilisés par cette version.
   if (body?.admin === "textes") {
     const { data: ok } = await db.rpc("tmk_is_admin", { p_user: user.id });
-    return ok === true ? json({ origine: BASE_PROMPT, regles: RULES, fixe: FIXED_PROMPT, criteres: CRITERIA, socle: JUDGE_BASE, rappel: JUDGE_END, verrou: LOCK, verrou_reponse: LOCK_PROMPT, refus: REFUSALS }) : json({ error: "FORBIDDEN" }, 403);
+    return ok === true ? json({ origine: BASE_PROMPT, regles: RULES, fixe: FIXED_PROMPT, criteres: CRITERIA, socle: JUDGE_BASE, rappel: JUDGE_END, verrou: LOCK, verrou_reponse: LOCK_PROMPT, refus: REFUSALS, seduction: SEDUCTION, seduction_fin: `${SEDUCTION_FIN}\n\n${LOCK_PROMPT}`, persos: PERSOS }) : json({ error: "FORBIDDEN" }, 403);
   }
   // Questions gratuites réellement disponibles ici : le navigateur ne peut pas le savoir seul (fenêtre privée).
   if (body?.etat) {
@@ -24,7 +24,7 @@ Deno.serve(async (req) => {
   if (!key) return json({ error: "NOT_READY" }, 503);
   const turns = cleanTurns(body?.turns), perso = persoOf(body?.perso), doc = perso ? null : cleanDoc(body?.doc);
   if (!turns.length) return json({ error: "EMPTY" }, 400);
-  const [{ data: account }, { data: settings }] = await Promise.all([db.from("tmk_accounts").select("adult_at").eq("user_id", user.id).maybeSingle(), db.from("tmk_settings").select("key, value")]);
+  const [{ data: account }, { data: settings }, { data: ajouts }] = await Promise.all([db.from("tmk_accounts").select("adult_at").eq("user_id", user.id).maybeSingle(), db.from("tmk_settings").select("key, value"), perso ? db.from("tmk_vues").select("perso, vue, niveau, texte").eq("perso", perso).order("created_at", { ascending: false }) : { data: null }]);
   const setting = (k: string) => settings?.find((s) => s.key === k)?.value as string | undefined;
   if (!account?.adult_at) return json({ error: "ADULT" }, 403);
 
@@ -77,7 +77,7 @@ Deno.serve(async (req) => {
           await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 1, p_cost: spent, p_free: kind === "free" }); await note(); c.close(); return;
         }
         const today = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeZone: "Europe/Paris" }).format(new Date());
-        const system = { role: "system", content: perso ? persoPrompt(today, perso, vuesDe(turns), turns.filter((x) => x.role === "user").length, setting("seduction")) : systemPrompt(today, setting("prompt"), setting("regles"), setting("fixe")) + `\n\n${PAPIERS}${doc ? `\n${DOC_RULES}` : ""}` };
+        const system = { role: "system", content: perso ? persoPrompt(today, perso, vuesDe(turns), turns.filter((x) => x.role === "user").length, setting("seduction"), setting(`seduction_${perso}`), ajouts ?? []) : systemPrompt(today, setting("prompt"), setting("regles"), setting("fixe")) + `\n\n${PAPIERS}${doc ? `\n${DOC_RULES}` : ""}` };
         // Écrit la réponse d'un modèle. « guard » : le début est retenu, et rien n'est montré si un relais est préférable.
         const answer = async (m: Model, guard: boolean) => {
           const s = { input: 0, output: 0, error: false }; const one = new AbortController(); const stop = () => one.abort();
