@@ -56,7 +56,7 @@ export function fiche(k, { open, parler, discussions }) {
     <button class="go" id="parler">Parler à ${p.nom}</button><div class="suite"><button class="alt" id="tous">Tous les profils</button><button class="alt" id="autre">${PROFILS[autre].nom} ›</button></div><p class="tiny">Personnage inventé, joué par une IA. Photos créées par IA.</p>`, 'fiche');
   document.getElementById('dlg').scrollTop = 0;
   const gal = document.querySelector('#dlg .gal'), bs = [...document.querySelectorAll('#dlg [data-niv]')], ou = (i) => gal.querySelector(`[data-n="${i}"]`).offsetLeft - gal.firstElementChild.offsetLeft;
-  bs.forEach((b) => { b.onclick = () => gal.scrollTo({ left: ou(b.dataset.niv), behavior: 'smooth' }); }); gal.onscroll = () => { const a = bs.findLast((b) => gal.scrollLeft >= ou(b.dataset.niv) - 20) ?? bs[0]; bs.forEach((b) => b.classList.toggle('on', b === a)); };
+  bs.forEach((b) => { b.onclick = () => gal.scrollTo({ left: ou(b.dataset.niv), behavior: 'smooth' }); }); gal.onscroll = () => { const fin = gal.scrollLeft >= gal.scrollWidth - gal.clientWidth - 4, a = fin ? bs.at(-1) : bs.findLast((b) => gal.scrollLeft >= ou(b.dataset.niv) - 20) ?? bs[0]; if (a.classList.contains('on')) return; bs.forEach((b) => b.classList.toggle('on', b === a)); const r = a.parentNode; r.scrollTo({ left: a.offsetLeft - r.offsetLeft - 60, behavior: 'smooth' }); };
   document.getElementById('tous').onclick = () => profils({ open, parler, discussions });
   document.getElementById('parler').onclick = () => parler(k); document.getElementById('autre').onclick = () => fiche(autre, { open, parler, discussions });
   document.querySelectorAll('[data-flou]').forEach((b) => { b.onclick = () => parler(k); });
