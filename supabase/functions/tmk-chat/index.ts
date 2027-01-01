@@ -1,6 +1,6 @@
 // Une question = un contrôle, puis une réponse en flux. Journal (question et réponse, sans compte) seulement si la page affiche l'avis aux visiteurs.
 import { BASE_PROMPT, cleanDoc, cleanTurns, cost, CRITERIA, DOC_RULES, FAUX, FIRST_WORDS, FIXED_PROMPT, FREE_DAY_CAP, judge, JUDGE_BASE, JUDGE_END, LOCK, LOCK_PROMPT, mask, MODELS, type Model, overcautious, PAPIERS, readLine, readVerdict, refusal, REFUSALS, RULES, sansBloc, strictest, systemPrompt, toMessages, type Verdict, withDoc } from "../_shared/core.ts";
-import { PERSOS, persoOf, persoPrompt, rappelLangue, SEDUCTION, SEDUCTION_FIN, vuesDe } from "../_shared/persos.ts";
+import { PERSOS, persoOf, demandes, persoPrompt, rappelLangue, rappelPhoto, resteDe, trieBalises, SEDUCTION, SEDUCTION_FIN, vuesDe } from "../_shared/persos.ts";
 import { cors, db, ipHash, json, person } from "../_shared/http.ts";
 const API = "https://api.venice.ai/api/v1/chat/completions";
 
@@ -35,7 +35,8 @@ Deno.serve(async (req) => {
   const giveBack = () => db.rpc("tmk_give_back", { p_user: user.id, p_kind: kind, p_ip, p_device });
 
   const headers = { "Content-Type": "application/json", Authorization: `Bearer ${key}` };
-  const messages = toMessages(withDoc(turns, doc)), dits = perso ? toMessages(rappelLangue(turns, perso)) : messages;
+  const voulue = perso ? demandes(turns) : null, reste = perso && voulue ? resteDe(perso, vuesDe(turns), turns.filter((x) => x.role === "user").length, voulue.n, ajouts ?? []) : [];
+  const messages = toMessages(withDoc(turns, doc)), dits = perso ? toMessages(voulue?.la ? rappelPhoto(rappelLangue(turns, perso), perso, reste) : rappelLangue(turns, perso)) : messages;
   const call = (payload: Record<string, unknown>, signal: AbortSignal) => fetch(API, { method: "POST", signal, headers, body: JSON.stringify({ ...payload, venice_parameters: { include_venice_system_prompt: false, strip_thinking_response: true, disable_thinking: true, enable_web_search: "off" } }) });
 
   // Contrôle avant réponse. S'il ne répond pas clairement, la question est rendue.
@@ -70,6 +71,7 @@ Deno.serve(async (req) => {
       };
       const send = (e: { t: string; v?: string; [k: string]: unknown }) => { if (e.t === "text") said += e.v ?? ""; try { c.enqueue(enc.encode(`data: ${JSON.stringify(e)}\n\n`)); } catch { /* parti */ } };
       let chars = 0, failed = false;
+      const balises = perso ? trieBalises(perso, reste) : null, ecrit = (v: string) => { const x = balises ? balises.pousse(v) : v; if (x) send({ t: "text", v: x }); };
       try {
         if (verdict !== "ok") {
           // Refus et message d'aide : jamais facturés.
@@ -77,18 +79,18 @@ Deno.serve(async (req) => {
           await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 1, p_cost: spent, p_free: kind === "free" }); await note(); c.close(); return;
         }
         const today = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeZone: "Europe/Paris" }).format(new Date());
-        const system = { role: "system", content: perso ? persoPrompt(today, perso, vuesDe(turns), turns.filter((x) => x.role === "user").length, setting("seduction"), setting(`seduction_${perso}`), ajouts ?? []) : systemPrompt(today, setting("prompt"), setting("regles"), setting("fixe")) + `\n\n${PAPIERS}${doc ? `\n${DOC_RULES}` : ""}` };
+        const system = { role: "system", content: perso ? persoPrompt(today, perso, vuesDe(turns), turns.filter((x) => x.role === "user").length, setting("seduction"), setting(`seduction_${perso}`), ajouts ?? [], voulue?.n ?? 0) : systemPrompt(today, setting("prompt"), setting("regles"), setting("fixe")) + `\n\n${PAPIERS}${doc ? `\n${DOC_RULES}` : ""}` };
         // Écrit la réponse d'un modèle. « guard » : le début est retenu, et rien n'est montré si un relais est préférable.
         const answer = async (m: Model, guard: boolean) => {
           const s = { input: 0, output: 0, error: false }; const one = new AbortController(); const stop = () => one.abort();
           upstream.signal.addEventListener("abort", stop); if (upstream.signal.aborted) stop();
           const slow = guard ? setTimeout(stop, FIRST_WORDS) : 0;
           let held = "", open = !guard, got = 0, relay = false;
-          const release = () => { open = true; chars += held.length; send({ t: "text", v: held }); held = ""; };
+          const release = () => { open = true; chars += held.length; ecrit(held); held = ""; };
           const take = (l: string) => {
             const v = readLine(l, s); if (!v || relay) return;
             clearTimeout(slow); got += v.length;
-            if (open) { chars += v.length; send({ t: "text", v }); return; }
+            if (open) { chars += v.length; ecrit(v); return; }
             held += v; if (held.trim().length < 120) return;
             if (overcautious(held)) { relay = true; stop(); } else release();
           };
@@ -108,8 +110,9 @@ Deno.serve(async (req) => {
         };
         const kept = await answer("plus", true);
         // Rien de montré : Libre prend le relais. S'il échoue aussi, la réponse retenue vaut mieux que rien.
-        if (!chars && !upstream.signal.aborted) { await answer("libre", false); if (!chars && kept) { chars = kept.length; failed = false; send({ t: "text", v: kept }); } }
+        if (!chars && !upstream.signal.aborted) { await answer("libre", false); if (!chars && kept) { chars = kept.length; failed = false; ecrit(kept); } }
       } catch { failed = true; }
+      if (balises && chars) { const x = balises.fin(!!voulue?.insiste && !failed); if (x) send({ t: "text", v: x }); }
       if (!chars && !upstream.signal.aborted) { await giveBack(); send({ t: "error", code: "BUSY" }); } else send({ t: "done", cut: failed });
       await db.rpc("tmk_spend", { p_user: user.id, p_asked: chars ? 1 : 0, p_refused: 0, p_cost: spent, p_free: kind === "free" });
       if (chars) await note();

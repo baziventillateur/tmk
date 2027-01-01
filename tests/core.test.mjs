@@ -120,3 +120,16 @@ test('lecture : morceaux, parole et voix', async () => {
   assert.deepEqual(v('Salut, ça va ?'), { model: 'tts-kokoro', voice: 'ff_siwis' }); assert.equal(v('How are you').model, 'tts-xai-v1'); assert.equal(v('Salut', 'toString').voice, 'ff_siwis');
   assert.equal(new Set(Object.keys(PROFILS).map((k) => v('Salut', k).voice)).size, Object.keys(PROFILS).length); assert.ok(VOIX['tts-kokoro']);
 });
+test('séduction : photo demandée, photo envoyée', async () => {
+  const { demandes, resteDe, trieBalises, persoPrompt, rappelPhoto } = await import('../supabase/functions/_shared/persos.ts');
+  const u = (...l) => l.flatMap((text) => [{ role: 'user', text }, { role: 'assistant', text: 'x' }]).slice(0, -1);
+  assert.deepEqual(demandes(u('Envoi une ou tes sexy', 'Oui', 'Vazy', 'Vazy')), { n: 4, la: true, insiste: true });
+  assert.deepEqual(demandes(u('Salut', 'Aller envoi')), { n: 1, la: true, insiste: false }); assert.equal(demandes(u('Salut', 'Oui')).la, false);
+  assert.equal(demandes(u('photo', 'j’ai 16 ans, photo')).insiste, false); assert.equal(demandes(u('photo', 'arrête les photos')).la, false);
+  assert.equal(resteDe('ines', [], 2, 2)[0][0], 'regard'); assert.equal(resteDe('ines', [], 2, 1)[0][0], 'valse'); assert.equal(resteDe('ines', [], 1)[0][0], 'cafe');
+  const a = [{ perso: 'ines', vue: 'xabcdefg', niveau: 3, texte: 'abc' }]; assert.ok(!resteDe('ines', [], 6, 5, a).some(([v]) => v === 'xabcdefg')); assert.ok(resteDe('ines', [], 24, 0, a).some(([v]) => v === 'xabcdefg'));
+  const r = resteDe('ines', [], 2, 2), lis = (s, f = false) => { const t = trieBalises('ines', r); return [...s].map(t.pousse).join('') + t.fin(f); };
+  assert.equal(lis('La voilà.\n\n[photo:ines-lumiere]'), 'La voilà.\n\n[photo:ines-regard]'); assert.equal(lis('[photo:ines-valse] [photo:ines-tarte]'), '[photo:ines-valse] ');
+  assert.equal(lis('[ok] a', true), '[ok] a\n\n[photo:ines-regard]'); assert.equal(lis('x [photo:ines-va'), 'x [photo:ines-regard]'); assert.equal(lis('rien'), 'rien');
+  assert.doesNotMatch(persoPrompt('x', 'ines', [], 2, '', '', [], 1), /Tu gardes d'autres/); assert.match(rappelPhoto(u('photo'), 'ines', r)[0].text, /\[photo:ines-regard\]/);
+});
