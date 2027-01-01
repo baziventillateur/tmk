@@ -16,6 +16,15 @@ const url = (p, v) => `${BASE}${p}-${v}?v=2`, mini = (p) => `profils/${p}.webp`;
 const TAG = /\[photo:([a-z]+)-([a-z1]+)\]/g;
 /** Personnage d'une discussion : reconnu à son premier message, qui suit l'historique synchronisé. */
 export const persoDe = (c) => { const t = c?.turns?.[0], m = t?.role === 'assistant' && /^\[photo:([a-z]+)-1\]/.exec(t.text); return m && PROFILS[m[1]] ? m[1] : null; };
+/** Un personnage parle, il ne se raconte pas : les gestes entre astérisques sont retirés, un simple mot appuyé reste. « fini » faux : réponse en cours d'écriture. */
+export function sansGestes(s, fini = true) {
+  const t = s.replace(/\*{2,}/g, '*').replace(/(^|[\s(])_([^_\n]+)_(?=[\s.,;:!?)…]|$)/gm, '$1*$2*');
+  const debut = (i) => /(^|[\n.!?…»\p{Extended_Pictographic}\uFE0F])[ \t]*$/u.test(t.slice(0, i));
+  let r = t.replace(/\*([^*\n]+)\*/g, (x, g, i) => g.trim().split(/\s+/).length > 2 || (debut(i) && !/^\s*[,;:]/.test(t.slice(i + x.length))) ? '' : g);
+  if (!fini) r = r.replace(/\*[^*\n]*$/, '');
+  r = r.replace(/\*/g, '').replace(/[ \t]{2,}/g, ' ').replace(/^[ \t]+/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+  return r || !fini ? r : s.replace(/[*_]/g, '').trim();
+}
 export const sansPhotos = (s) => s.replace(TAG, '').trim();
 /** Après mise en forme : la balise devient une photo ; une balise encore incomplète est cachée. */
 export const avecPhotos = (h) => h.replace(TAG, (x, p, v) => PROFILS[p] && (VUES[v] || SECRETES[p].includes(v)) ? `<img class="ph" src="${url(p, v)}" alt="Photo de ${PROFILS[p].nom}" width="224" height="300">` : '').replace(/\[pho?t?o?(:[a-z1-]*)?(?=<|$)/g, '');

@@ -2,15 +2,16 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.23';
-import { avecPhotos, etiquette, persoDe, profils, PROFILS, sansPhotos } from './seduction.js?v=1.23';
-import { changements, coupe, Docs, sansDoc } from './docs.js?v=1.23';
-import { dictee } from './voix.js?v=1.23';
-import { Hist } from './historique.js?v=1.23';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.24';
+import { avecPhotos, etiquette, persoDe, profils, PROFILS, sansGestes, sansPhotos } from './seduction.js?v=1.24';
+import { changements, coupe, Docs, sansDoc } from './docs.js?v=1.24';
+import { dictee } from './voix.js?v=1.24';
+import { Hist } from './historique.js?v=1.24';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js, voix.js et historique.js.
-const VERSION = '1.23';
+const VERSION = '1.24';
 const VERSIONS = [
+  ['1.24', '01/01/2027 18:10', 'Séduction : plus de gestes racontés, seulement des paroles, et un ton plus aguicheur'],
   ['1.23', '01/01/2027 17:30', 'Documents : joins un Word ou un PDF, TMK le modifie et te le rend en Word'],
   ['1.22', '01/01/2027 16:50', 'Deux photos refaites'],
   ['1.21', '01/01/2027 16:45', 'Mode séduction : sept profils, et des photos floutées qui se dévoilent en discutant'],
@@ -61,9 +62,11 @@ function paintSide() {
 }
 const toolsHtml = (t, i, last) => `<button data-copy="${i}">Copier</button><button data-say="${i}">Écouter</button>${last ? '<button data-again>Refaire</button>' : ''}${t.cut ? '<span>Réponse coupée</span>' : ''}`;
 const carte = (t, i) => { const n = t.role === 'assistant' ? changements(t.text).length : 0; return n ? `<div class="dcar"><span class="di">📄</span><span><b>${coupe(t.text) ? 'Document en partie modifié' : 'Ton document est prêt'}</b><small>${n} changement${n > 1 ? 's' : ''} · pour ton usage privé</small></span><button class="go" data-doc="${i}">Télécharger</button></div>` : ''; };
+/** Texte montré : sans le bloc d'un document et, avec un personnage, sans gestes racontés. */
+const clair = (c, s, fini) => persoDe(c) ? sansGestes(sansDoc(s), fini) : sansDoc(s);
 function turnHtml(t, i, last) {
   if (t.role === 'user') return `<div class="u">${(t.images ?? []).map((s) => `<img src="${esc(s)}" alt="Photo envoyée">`).join('')}${!t.images && t.pics?.length ? t.pics.map((p) => `<img data-pic="${esc(p)}" alt="Photo envoyée">`).join('') : !t.images && t.photos ? `<small>📷 ${+t.photos} photo${t.photos > 1 ? 's' : ''}</small>` : ''}${t.text ? `<div class="b">${esc(t.text)}</div>` : ''}</div>`;
-  return `<div><div class="a">${avecPhotos(md(sansDoc(t.text)))}</div>${carte(t, i)}<div class="tools">${toolsHtml(t, i, last)}</div></div>`;
+  return `<div><div class="a">${avecPhotos(md(clair(chat(), t.text)))}</div>${carte(t, i)}<div class="tools">${toolsHtml(t, i, last)}</div></div>`;
 }
 function paint() {
   paintSide(); const c = chat(), pk = persoDe(c); $('text').placeholder = pk ? `Écris à ${PROFILS[pk].nom}…` : 'Demande ce que tu veux…';
@@ -206,7 +209,7 @@ async function ask() {
   const ctl = busy = new AbortController(); ctl.chat = c.id; $('send').innerHTML = STOP; $('send').setAttribute('aria-label', 'Arrêter'); $('send').disabled = false;
   $('feed').querySelectorAll('[data-again]').forEach((b) => b.remove());
   const row = document.createElement('div'); row.innerHTML = '<div class="a"><span class="wait"><i></i><i></i><i></i><span></span></span></div><div class="tools off"><button>Copier</button></div>';
-  const el = row.firstChild, words = () => sansDoc(text).match(/\S+\s*/g) ?? []; $('feed').append(row); follow = true; $('feed').scrollTop = 1e9; $('live').textContent = 'TMK prépare sa réponse';
+  const el = row.firstChild, words = () => clair(c, text, net).match(/\S+\s*/g) ?? []; $('feed').append(row); follow = true; $('feed').scrollTop = 1e9; $('live').textContent = 'TMK prépare sa réponse';
   let text = '', code = '', cut = false, net = false; const on = () => id === c.id;
   // Attente : on ne dit que ce qui se passe vraiment.
   const say = (t) => { const s = row.querySelector('.wait>span'); if (s && s.textContent !== t) { s.textContent = t; s.className = ''; void s.offsetWidth; s.className = 'say'; } };
@@ -231,7 +234,7 @@ async function ask() {
   try {
     await Hist.relit(c.turns[c.turns.length - 1]).catch(() => {});
     const doc = persoDe(c) ? null : await Docs.pour(c); if (doc?.perdu && !c.sansDoc) { code = 'DOC'; throw 0; }
-    const r = await call('tmk-chat', { avis: 1, perso: persoDe(c) ?? undefined, doc: doc && !doc.perdu ? doc : undefined, turns: c.turns.map((t) => ({ role: t.role, text: t.role === 'assistant' && changements(t.text).length ? sansDoc(t.text) + '\n[document modifié et rendu]' : t.text, images: t.images })) }, { signal: ctl.signal });
+    const r = await call('tmk-chat', { avis: 1, perso: persoDe(c) ?? undefined, doc: doc && !doc.perdu ? doc : undefined, turns: c.turns.map((t) => ({ role: t.role, text: t.role === 'assistant' && changements(t.text).length ? sansDoc(t.text) + '\n[document modifié et rendu]' : t.role === 'assistant' ? clair(c, t.text) : t.text, images: t.images })) }, { signal: ctl.signal });
     if (!r.ok || !r.body) code = (await r.json().catch(() => null))?.error ?? 'BUSY';
     else {
       if (!persoDe(c)) say('Je prépare ma réponse…');
@@ -244,7 +247,7 @@ async function ask() {
   await display;
   busy = null; $('send').innerHTML = ARROW; $('send').setAttribute('aria-label', 'Envoyer'); state(); down();
   if (on() && row.isConnected) {
-    if (text) { row.querySelector('.dprep')?.remove(); draw(sansDoc(text), performance.now()); el.insertAdjacentHTML('afterend', carte(turn, c.turns.length - 1)); const t = row.lastChild; t.innerHTML = toolsHtml(turn, c.turns.length - 1, true); t.className = 'tools in'; $('live').textContent = text.length < 500 ? el.textContent : 'Réponse prête'; if (follow) $('feed').scrollTop = 1e9; }
+    if (text) { row.querySelector('.dprep')?.remove(); draw(clair(c, text), performance.now()); el.insertAdjacentHTML('afterend', carte(turn, c.turns.length - 1)); const t = row.lastChild; t.innerHTML = toolsHtml(turn, c.turns.length - 1, true); t.className = 'tools in'; $('live').textContent = text.length < 500 ? el.textContent : 'Réponse prête'; if (follow) $('feed').scrollTop = 1e9; }
     else { row.remove(); $('live').textContent = ''; }
   }
   await refresh().catch(() => {});
@@ -353,8 +356,8 @@ $('feed').onclick = (e) => { const b = e.target.closest('button'); if (!b) retur
   if ('seduction' in b.dataset) return profils({ open, parler, discussions: () => chats });
   if (b.dataset.prete) { $('text').value = b.dataset.prete; grow(); return send(); }
   if (b.dataset.idea) { $('text').value = b.dataset.idea; grow(); $('text').focus(); }
-  if (b.dataset.copy) navigator.clipboard.writeText(sansPhotos(sansDoc(c.turns[b.dataset.copy].text))).then(() => toast('Copié'), () => toast('Copie refusée'));
-  if (b.dataset.say) { if (speechSynthesis.speaking) return speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(sansPhotos(sansDoc(c.turns[b.dataset.say].text)).replace(/[*_#`>|]/g, '')); u.lang = 'fr-FR'; speechSynthesis.speak(u); }
+  if (b.dataset.copy) navigator.clipboard.writeText(sansPhotos(clair(c, c.turns[b.dataset.copy].text))).then(() => toast('Copié'), () => toast('Copie refusée'));
+  if (b.dataset.say) { if (speechSynthesis.speaking) return speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(sansPhotos(clair(c, c.turns[b.dataset.say].text)).replace(/[*_#`>|]/g, '')); u.lang = 'fr-FR'; speechSynthesis.speak(u); }
   if ('again' in b.dataset && !busy) { if (!remaining()) return pay(); c.turns.pop(); Hist.touche(c); paint(); ask(); } };
 $('send').onclick = send; $('mic').onclick = () => voice(); $('micX').onclick = annule; $('me').onclick = me; $('left').onclick = () => (remaining() ? me() : pay());
 $('photo').onclick = () => $('pick').click(); $('pick').onchange = (e) => { addPhotos(e.target.files); e.target.value = ''; };

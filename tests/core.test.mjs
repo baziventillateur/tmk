@@ -80,3 +80,11 @@ test('Documents : réponse coupée et écarts mot à mot', async () => {
   assert.equal(changements('<<<DOC\n[1] a\n[2]\nDOC>>>').length, 2);
   for (const [v, n] of [['Le chat\tnoir dort ici', 'Le chien noir dort là'], ['', 'abc'], ['a b', ''], ['un deux', 'un et deux, trois']]) { let s = v; for (const [a, f, m] of ecarts(v, n).reverse()) s = s.slice(0, a) + m + s.slice(f); assert.equal(s.replace(/\t/g, ' '), n); }
 });
+
+test('séduction : aucun geste raconté, seulement des paroles', async () => {
+  const { sansGestes: g } = await import('../seduction.js');
+  assert.equal(g('*je pose mon téléphone un instant, puis je reprends, le ton plus bas* Non, mon beau.'), 'Non, mon beau.');
+  assert.equal(g('Approche. 😏 *sourit* Encore.'), 'Approche. 😏 Encore.'); assert.equal(g('C’est *toi* que je veux.'), 'C’est toi que je veux.'); assert.equal(g('*Toi*, tu me plais.'), 'Toi, tu me plais.');
+  assert.equal(g('_Je m’approche doucement_\n\nBébé…\n\n[photo:lucie-soiree]'), 'Bébé…\n\n[photo:lucie-soiree]'); assert.equal(g('*je souris*'), 'je souris');
+  assert.equal(g('Viens. *je me rap', false), 'Viens.'); assert.equal(g('*je me', false), '');
+});
