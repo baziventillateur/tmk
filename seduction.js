@@ -4,15 +4,15 @@ const VUES = { 1: 0, cafe: 0, plage: 0, soiree: 1 };
 export const NIVEAUX = ['🙂 Complice', '😏 Charme', '🔥 Intense', '🌶️ Coquin']; // le dernier ne contient que des photos ajoutées dans /admin/
 /** Photos gardées pour plus tard, par niveau : envoyées au fil de la discussion, dans cet ordre (même ordre que SECRETES dans persos.ts). */
 export const RANGS = {
-  lucie: ['cuisine marche', 'ascenseur jazz bureau bar opera tango', 'taxi orage regard'],
-  ines: ['tarte velo echelle musee', 'train concert bal valse', 'bougie fenetre regard'],
-  jade: ['garde kebab karaoke concert', 'boite billard flipper toit', 'moto voiture regard'],
-  romy: ['atelier crepe bowling pigeon', 'manege rollers basse velours', 'pluie orage regard'],
-  carla: ['marche cuisine', 'cabriolet bureau piano hotel gala terrasse', 'cave nuit regard'],
+  lucie: ['cuisine marche', 'ascenseur jazz bureau bar opera tango dentelle guipure', 'taxi orage regard'],
+  ines: ['tarte velo echelle musee', 'train concert bal valse dentelle guipure', 'bougie fenetre regard'],
+  jade: ['garde kebab karaoke concert', 'boite billard flipper toit dentelle guipure', 'moto voiture regard'],
+  romy: ['atelier crepe bowling pigeon', 'manege rollers basse velours dentelle guipure', 'pluie orage regard'],
+  carla: ['marche cuisine', 'cabriolet bureau piano hotel gala terrasse dentelle guipure', 'cave nuit regard'],
   maxime: ['cafetiere chien ski bois', 'voilier guitare costume smoking', 'cheminee tempete regard'],
   theo: ['brunch friperie fleurs loge', 'piste cabaret velours piano', 'tapis pluie regard'],
-  yasmine: ['the amphi marche moto', 'mariage rooftop hotel danse', 'bougie pluie regard'],
-  victoria: ['pizza pyjama chien casting', 'defile coulisses opera cannes', 'ascenseur pluie regard'],
+  yasmine: ['the amphi marche moto', 'mariage rooftop hotel danse dentelle guipure', 'bougie pluie regard'],
+  victoria: ['pizza pyjama chien casting', 'defile coulisses opera cannes dentelle guipure', 'ascenseur pluie regard'],
 };
 export const SECRETES = Object.fromEntries(Object.entries(RANGS).map(([k, l]) => [k, l.join(' ').split(' ')]));
 export const PROFILS = {
