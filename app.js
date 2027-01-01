@@ -2,16 +2,17 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.30';
-import { avecPhotos, charge, etiquette, persoDe, profils, PROFILS, sansGestes, sansPhotos } from './seduction.js?v=1.30';
-import { changements, coupe, Docs, sansDoc } from './docs.js?v=1.30';
-import { Lire } from './lire.js?v=1.30';
-import { dictee } from './voix.js?v=1.30';
-import { Hist } from './historique.js?v=1.30';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.31';
+import { avecPhotos, charge, etiquette, persoDe, profils, PROFILS, sansGestes, sansPhotos } from './seduction.js?v=1.31';
+import { changements, coupe, Docs, sansDoc } from './docs.js?v=1.31';
+import { Lire } from './lire.js?v=1.31';
+import { dictee } from './voix.js?v=1.31';
+import { Hist } from './historique.js?v=1.31';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js, voix.js et historique.js.
-const VERSION = '1.30';
+const VERSION = '1.31';
 const VERSIONS = [
+  ['1.31', '01/01/2027 19:35', 'Mode séduction : Victoria arrive'],
   ['1.30', '01/01/2027 19:25', 'Mode séduction : Yasmine arrive'],
   ['1.29', '01/01/2027 19:20', 'Écouter : une vraie voix. Discussions à renommer, avec la photo du personnage'],
   ['1.28', '01/01/2027 18:50', 'Petites améliorations'],
@@ -19,7 +20,6 @@ const VERSIONS = [
   ['1.26', '01/01/2027 18:30', 'Petites améliorations du mode séduction'],
   ['1.25', '01/01/2027 18:25', 'Séduction : 15 photos par profil, rangées en trois niveaux'],
   ['1.24', '01/01/2027 18:10', 'Séduction : plus de gestes racontés, seulement des paroles, et un ton plus aguicheur'],
-  ['1.23', '01/01/2027 17:30', 'Documents : joins un Word ou un PDF, TMK le modifie et te le rend en Word'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
