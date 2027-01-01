@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
   const giveBack = () => db.rpc("tmk_give_back", { p_user: user.id, p_kind: kind, p_ip, p_device });
 
   const headers = { "Content-Type": "application/json", Authorization: `Bearer ${key}` };
-  const messages = toMessages(withDoc(turns, doc)), dits = perso ? toMessages(rappelLangue(turns)) : messages;
+  const messages = toMessages(withDoc(turns, doc)), dits = perso ? toMessages(rappelLangue(turns, perso)) : messages;
   const call = (payload: Record<string, unknown>, signal: AbortSignal) => fetch(API, { method: "POST", signal, headers, body: JSON.stringify({ ...payload, venice_parameters: { include_venice_system_prompt: false, strip_thinking_response: true, disable_thinking: true, enable_web_search: "off" } }) });
 
   // Contrôle avant réponse. S'il ne répond pas clairement, la question est rendue.
