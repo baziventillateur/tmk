@@ -20,3 +20,5 @@ body.adm{overflow:auto;height:auto}.adm header{position:sticky;top:0;z-index:2}.
 .pers summary{align-items:center}.pers summary span{display:flex;align-items:center;gap:9px}.pers summary img{border-radius:8px;object-fit:cover}.pers h3 small{color:var(--soft);font-weight:400}.long.short{min-height:84px}
 .vues{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}.vues figure{flex:none;width:96px;margin:0}.vues img{display:block;width:96px;height:128px;object-fit:cover;border-radius:10px;background:var(--line)}.vues .btn{width:100%;margin-top:4px;padding:4px;font-size:12px;min-height:30px}
 .ajout{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}.ajout input{min-width:0;width:100%}.ajout input[type=file]{font-size:13px;padding:6px}
+
+.vues .leg{display:block;font-size:11px;line-height:1.25;margin-top:3px;max-height:2.5em;overflow:hidden;color:var(--soft)}

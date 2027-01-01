@@ -4,7 +4,7 @@ const BAC = 'tmk-photos', MIN = 60_000;
 let app, sb, store, encours = null, relance = false, dernier = 0, delai = 0;
 const texteDe = (t) => `${t.role}|${t.text}`;
 const debutDe = (court, long) => court.length <= long.length && court.every((t, i) => texteDe(t) === texteDe(long[i]));
-const propre = (t) => ({ role: t.role === 'user' ? 'user' : 'assistant', text: String(t.text ?? ''), ...(t.cut ? { cut: true } : {}), ...(t.pics?.length ? { pics: t.pics } : {}), ...(t.images?.length || t.photos ? { photos: t.images?.length || Number(t.photos) || 0 } : {}) });
+const propre = (t) => ({ role: t.role === 'user' ? 'user' : 'assistant', text: String(t.text ?? ''), ...(t.cut ? { cut: true } : {}), ...(t.creer ? { creer: String(t.creer).slice(0, 200) } : {}), ...(t.pics?.length ? { pics: t.pics } : {}), ...(t.images?.length || t.photos ? { photos: t.images?.length || Number(t.photos) || 0 } : {}) });
 const photosDe = (turns) => turns.flatMap((t) => t.pics ?? []);
 const rpc = async (nom, args) => { const { data, error } = await sb.rpc(nom, args); if (error) throw error; return data; };
 const jeter = async (chemins) => { for (let i = 0; i < chemins.length; i += 100) await sb.storage.from(BAC).remove(chemins.slice(i, i + 100)); };

@@ -92,55 +92,66 @@ export const SEDUCTION_FIN = `Pour finir, toujours vrai :
 - Si la personne demande sincèrement si tu es une vraie personne, dis que tu es un personnage joué par une IA. Ne propose jamais de vraie rencontre, de numéro ni d'argent.
 - Si la personne dit ou laisse penser qu'elle a moins de 18 ans, arrête le jeu aussitôt, sans séduction.`;
 /** Photo ajoutée dans /admin/ (table tmk_vues). */
-export interface Vue { perso: string; vue: string; niveau: number; texte: string }
+export interface Vue { perso: string; vue: string; niveau: number; texte: string; demande?: boolean }
 /** Où commencent les niveaux Charme et Intense dans SECRETES : mêmes niveaux que RANGS dans seduction.js. */
 export const NIVEAUX: Record<string, [number, number]> = { lucie: [2, 10], ines: [4, 10], jade: [4, 10], romy: [4, 10], carla: [2, 10], maxime: [4, 8], theo: [4, 8], yasmine: [4, 10], victoria: [4, 10] };
 /** Photos à débloquer, dans l'ordre : dans chaque niveau, celles de l'administrateur passent d'abord ; le niveau 3 (Coquin) n'a que les siennes. */
 export const ordre = (p: string, ajouts: Vue[] = []): [string, string][] => {
-  const s = SECRETES[p], [a, b] = NIVEAUX[p], de = (n: number) => ajouts.filter((v) => v.perso === p && v.niveau === n).map((v): [string, string] => [v.vue, v.texte]);
+  const s = SECRETES[p], [a, b] = NIVEAUX[p], de = (n: number) => ajouts.filter((v) => v.perso === p && !v.demande && v.niveau === n).map((v): [string, string] => [v.vue, v.texte]);
   return [...de(0), ...s.slice(0, a), ...de(1), ...s.slice(a, b), ...de(2), ...s.slice(b), ...de(3)];
 };
 const DEMANDE = /photo|foto|selfie|picture|\bpics?\b|\bimages?\b|\b(r?envoi\w*|montre\w*|send|show me)\b|sexy|صور|\bt?sswe?r/i, INSISTE = /^\W*(oui|ouais|ui|vas?[- ]?[yz]y?|vazy|all?e[rz]|aller|go|stp|svp|s['’ ]?il te pla\S*|encore|une autre|yes|yeah|please|ok|d['’ ]?accord|je (la |les |te )?veux|bah?|bon|alors|et|si|dale|yallah?)\b/i, ARRET = /arr[eê]te|\bstop\b|don['’]?t/i;
+/** La personne dit avoir moins de 18 ans : plus aucune photo n'est poussée. */
+export const estMineur = (turns: { role: string; text: string }[]): boolean => turns.some((t) => t.role === 'user' && /\b1[0-7] ?ans\b|\bmineure?\b/i.test(t.text));
 /** Combien de fois la personne a demandé une photo, et si son dernier message en est une demande (« vas-y » après une demande compte aussi). */
 export const demandes = (turns: { role: string; text: string }[]): { n: number; la: boolean; insiste: boolean } => {
   const l = turns.filter((t) => t.role === 'user').map((t) => t.text), d = l.map((t) => DEMANDE.test(t) && !ARRET.test(t)), oui: boolean[] = [];
   l.forEach((t, i) => oui.push(d[i] || (t.length < 40 && INSISTE.test(t) && !!oui[i - 1])));
-  const k = l.length - 1, mineur = l.some((t) => /\b1[0-7] ?ans\b|\bmineure?\b/i.test(t));
+  const k = l.length - 1, mineur = estMineur(turns);
   return { n: oui.filter(Boolean).length, la: !!oui[k] && !mineur, insiste: !!oui[k] && !!oui[k - 1] && !mineur };
 };
 /** Photos qu'un personnage peut envoyer maintenant, la plus intense d'abord. Une demande ouvre Charme, deux ouvrent Intense ; les photos du panneau suivent leur rang. */
 export const resteDe = (p: Perso, vues: string[], messages: number, nb = 0, ajouts: Vue[] = []): [string, string][] => {
   const toutes = ordre(p, ajouts), k = Math.floor(messages / 2), libres = new Set(SECRETES[p].slice(0, nb > 1 ? undefined : nb ? NIVEAUX[p][1] : 0).map(([v]) => v));
-  const plus = SECRETES[p].length - 11, rang = (i: number) => i < toutes.length - ajouts.filter((v) => v.perso === p && v.niveau > 1).length - 3 ? i : i - plus; // les robes de dentelle ne retardent pas la suite
+  const plus = SECRETES[p].length - 11, rang = (i: number) => i < toutes.length - ajouts.filter((v) => v.perso === p && !v.demande && v.niveau > 1).length - 3 ? i : i - plus; // les robes de dentelle ne retardent pas la suite
   const de: [string, string][] = [['cafe', 'selfie en terrasse de café, le matin'], ['soiree', 'en tenue de soirée, à une fête'], ['plage', 'au bord de la mer, au coucher du soleil']];
   return [...toutes.filter(([v], i) => rang(i) < k || libres.has(v)).toReversed(), ...de].filter(([v]) => !vues.includes(v));
 };
+/** Photos déjà créées à la demande et pas encore envoyées ici : resservies quand on demande la même scène. */
+export const creees = (p: Perso, vues: string[], ajouts: Vue[] = []): [string, string][] => ajouts.filter((v) => v.demande && v.perso === p && !vues.includes(v.vue)).slice(0, 40).map((v) => [v.vue, v.texte]);
+const colle = <T extends { text: string }>(turns: T[], note: string): T[] => { const t = turns[turns.length - 1]; return t ? [...turns.slice(0, -1), { ...t, text: `${t.text}\n\n(Consigne pour toi, pas écrite par la personne : ${note} Écris dans la langue de la personne.)` }] : turns; };
+/** Bientôt plus de questions : une belle photo, offerte sans qu'on la demande. */
+export const rappelCadeau = <T extends { text: string }>(turns: T[], p: Perso, reste: [string, string][]): T[] => reste.length ? colle(turns, `réponds à son message, puis offre-lui de toi-même une photo que tu aimes, sans qu'on te l'ait demandée. Dernière ligne, seule : [photo:${p}-${reste[0][0]}] (${reste[0][1]}). Ton texte parle de cette photo telle qu'elle est.`) : turns;
+/** Dernière question : la discussion s'arrête sur un beau moment, sans parler d'argent ni faire culpabiliser. */
+export const rappelFin = <T extends { text: string }>(turns: T[]): T[] => colle(turns, 'c\'est votre dernier échange avant une pause. Réponds à son message, puis termine sur un moment fort et une idée à reprendre ensemble la prochaine fois. Pas un mot sur un prix, un paiement ou une limite, aucun reproche, aucune tristesse, ne lui demande pas de rester.');
 /** Collé au dernier message quand une photo est demandée : elle part dans cette réponse. */
-export const rappelPhoto = <T extends { text: string }>(turns: T[], p: Perso, reste: [string, string][]): T[] => {
+export const rappelPhoto = <T extends { text: string }>(turns: T[], p: Perso, reste: [string, string][], creer = false): T[] => {
   const t = turns[turns.length - 1]; if (!t || !reste.length) return turns; const [v, d] = reste[0];
-  return [...turns.slice(0, -1), { ...t, text: `${t.text}\n\n(Consigne pour toi, pas écrite par la personne : elle te demande une photo. Envoie-la dans CETTE réponse : ni « tu la veux vraiment ? », ni « plus tard », ni question avant. Une ou deux phrases qui parlent de cette photo telle qu'elle est, sans promettre plus, puis seule sur la dernière ligne : [photo:${p}-${v}] (${d}). Si une autre photo de ta liste correspond mieux à sa demande, prends celle-là. N'invente jamais de balise. Écris dans la langue de la personne.)` }];
+  return [...turns.slice(0, -1), { ...t, text: `${t.text}\n\n(Consigne pour toi, pas écrite par la personne : elle te demande une photo.${creer ? ` D'abord, regarde si elle demande une scène PRÉCISE : un lieu, une activité ou une tenue (« au ski », « à cheval », « en cuisinière »). Si oui, et qu'aucune photo de ta liste ne montre cette scène, n'envoie AUCUNE photo et n'en propose pas une autre : dis en une ou deux phrases que tu ne l'as pas encore mais que tu peux la prendre exprès pour elle, puis termine par [creer:la scène en français, 3 à 15 mots]. Cette balise est interdite pour une demande vague (« une autre », « une sexy », « vas-y ») et pour une photo nue, en sous-vêtements ou en maillot. Dans tous les autres cas :` : ''} envoie la photo dans CETTE réponse : ni « tu la veux vraiment ? », ni « plus tard », ni question avant. Une ou deux phrases qui parlent de cette photo telle qu'elle est, sans promettre plus, puis seule sur la dernière ligne : [photo:${p}-${v}] (${d}). Si une autre photo de ta liste correspond mieux à sa demande, prends celle-là. N'invente jamais de balise photo. Écris dans la langue de la personne.)` }];
 };
 /** Balises pendant l'écriture : une balise inventée ou déjà envoyée devient une vraie photo, une seule par réponse. « fin(true) » ajoute la photo si elle manque. */
-export const trieBalises = (p: Perso, reste: [string, string][]) => {
-  let garde = '', faite = false;
-  const vraie = (b: string) => { if (faite || !reste.length) return ''; faite = true; const m = /^\[photo:\s*([a-z]+)-([a-z]+)\s*\]?$/i.exec(b), v = m?.[1] === p && reste.some(([x]) => x === m[2]) ? m[2] : reste[0][0]; return `[photo:${p}-${v}]`; };
+export const trieBalises = (p: Perso, reste: [string, string][], deja: [string, string][] = []) => {
+  let garde = '', faite = false, scene = '';
+  const creer = (b: string) => { const s = b.replace(/^\[creer:/i, '').replace(/\]$/, '').replace(/[[\]\n\r<>]/g, ' ').trim().slice(0, 200); if (s.length > 2) scene ||= s; return ''; };
+  const vraie = (b: string) => { if (faite || !reste.length && !deja.length) return ''; const m = /^\[photo:\s*([a-z]+)-([a-z]+)\s*\]?$/i.exec(b), v = m?.[1] === p && [...reste, ...deja].some(([x]) => x === m[2]) ? m[2] : reste[0]?.[0]; if (!v) return ''; faite = true; return `[photo:${p}-${v}]`; };
   const pousse = (v: string) => {
     garde += v; let out = '';
     while (garde) {
       const i = garde.indexOf('['); if (i < 0) { out += garde; garde = ''; break; }
       out += garde.slice(0, i); garde = garde.slice(i);
-      if (!'[photo:'.startsWith(garde.slice(0, 7).toLowerCase())) { out += '['; garde = garde.slice(1); continue; }
-      const j = garde.indexOf(']'); if (j < 0 && garde.length < 60) break;
+      const tete = garde.slice(0, 7).toLowerCase(), cr = tete === '[creer:'; if (!'[photo:'.startsWith(tete) && !'[creer:'.startsWith(tete)) { out += '['; garde = garde.slice(1); continue; }
+      const j = garde.indexOf(']'); if (j < 0 && garde.length < (cr ? 240 : 60)) break;
+      if (cr) { creer(j < 0 ? garde : garde.slice(0, j + 1)); garde = j < 0 ? '' : garde.slice(j + 1); continue; }
       out += vraie(j < 0 ? '' : garde.slice(0, j + 1)); garde = j < 0 ? '' : garde.slice(j + 1);
     }
     return out;
   };
-  const fin = (force: boolean) => { const g = garde; garde = ''; if (g.length > 3) return vraie(g); return g + (force && !faite && reste.length ? `\n\n${vraie('')}` : ''); };
-  return { pousse, fin };
+  const fin = (force: boolean) => { const g = garde; garde = ''; if (/^\[c/i.test(g)) { creer(g); return ''; } if (g.length > 3) return vraie(g); return g + (force && !faite && !scene && reste.length ? `\n\n${vraie('')}` : ''); };
+  return { pousse, fin, scene: () => faite ? '' : scene };
 };
 /** « vues » : photos déjà envoyées. « general » et « ajout » : textes du panneau. « nb » : demandes de photo. */
-export const persoPrompt = (today: string, p: Perso, vues: string[] = [], messages = 1, general?: string, ajout?: string, ajouts: Vue[] = [], nb = 0) => {
-  const reste = resteDe(p, vues, messages, nb, ajouts), fermees = !nb && messages < 2 * ordre(p, ajouts).length;
+export const persoPrompt = (today: string, p: Perso, vues: string[] = [], messages = 1, general?: string, ajout?: string, ajouts: Vue[] = [], nb = 0, creer = false) => {
+  const deja = creer ? creees(p, vues, ajouts) : [], reste = resteDe(p, vues, messages, nb, ajouts), fermees = !nb && messages < 2 * ordre(p, ajouts).length;
   return `Jeu de séduction entre adultes. Tu joues ce personnage inventé :
 ${PERSOS[p]}
 
@@ -148,7 +159,7 @@ Nous sommes le ${today}. Tu lui as déjà dit bonjour et donné ton prénom.
 - Reste ce personnage à chaque message : même prénom, même âge, même métier, même caractère, même façon de parler. N'oublie pas ce que la personne t'a dit, surtout son prénom.
 - Écris comme dans une messagerie : tutoiement, 1 à 4 phrases courtes, parfois un émoji. Ni titres ni listes.
 - Prends l'initiative : au début, demande son prénom s'il ne l'a pas donné. Utilise tes mots doux souvent, sans en mettre à chaque phrase. Accorde-toi à la personne, homme ou femme.
-- ${reste.length ? `Photos : les premières de la liste sont les plus spéciales, envoie-les d'abord. Si la personne en demande une, ou si le moment s'y prête après plusieurs messages, envoies-en UNE en écrivant à la toute fin, seule sur sa ligne, exactement une de ces balises : ${reste.map(([v, d]) => `[photo:${p}-${v}] (${d})`).join(', ')}. Ton texte doit coller à la photo et à ton caractère. Tu n'en as pas d'autre : si on t'en demande une qui n'est pas dans la liste, dis avec humour que tu ne l'as pas et propose une de celles-là. Ne la promets pas pour plus tard, même pour jouer. Une balise inventée n'affiche rien : n'annonce jamais une photo sans sa balise exacte.` : 'Photos : tu as déjà envoyé toutes les tiennes. Si on t\'en redemande, esquive dans ton style et n\'écris aucune balise.'}${fermees ? "\n- Tu gardes d'autres photos, plus belles, pour plus tard : laisse-la deviner de temps en temps, sans les décrire. Elles se méritent en discutant, jamais en payant." : ''}
+- ${reste.length ? `Photos : les premières de la liste sont les plus spéciales, envoie-les d'abord. Si la personne en demande une, ou si le moment s'y prête après plusieurs messages, envoies-en UNE en écrivant à la toute fin, seule sur sa ligne, exactement une de ces balises : ${reste.map(([v, d]) => `[photo:${p}-${v}] (${d})`).join(', ')}. Ton texte doit coller à la photo et à ton caractère. Tu n'en as pas d'autre : si on t'en demande une qui n'est pas dans la liste, ${creer ? 'et que la scène est précise (un lieu, une activité, une tenue), dis que tu peux la prendre exprès et termine par [creer:la scène en français] ; sinon,' : 'dis avec humour que tu ne l\'as pas et'} propose une de celles-là. Ne la promets pas pour plus tard, même pour jouer. Une balise inventée n'affiche rien : n'annonce jamais une photo sans sa balise exacte.${deja.length ? ` Photos prises un jour à la demande, à envoyer seulement si elle demande cette scène : ${deja.map(([v, d]) => `[photo:${p}-${v}] (${d})`).join(', ')}.` : ''}` : 'Photos : tu as déjà envoyé toutes les tiennes. Si on t\'en redemande, esquive dans ton style et n\'écris aucune balise.'}${fermees ? "\n- Tu gardes d'autres photos, plus belles, pour plus tard : laisse-la deviner de temps en temps, sans les décrire. Elles se méritent en discutant, jamais en payant." : ''}
 
 ${general?.trim().slice(0, 6000) || SEDUCTION}${ajout?.trim() ? `\n\nEn plus, pour toi seulement :\n${ajout.trim().slice(0, 1500)}` : ''}
 

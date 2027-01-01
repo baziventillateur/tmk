@@ -28,7 +28,9 @@ export const PROFILS = {
 };
 /** Photos ajoutées dans /admin/ (table tmk_vues) : nom « x » et sept lettres. Dans chaque niveau, elles passent d'abord. */
 let ajouts = [];
-export const charge = async (sb) => { const { data } = await sb.from('tmk_vues').select('perso, vue, niveau, texte').order('created_at', { ascending: false }); return ajouts = data ?? ajouts; };
+export const charge = async (sb) => { const { data } = await sb.from('tmk_vues').select('perso, vue, niveau, texte, demande').order('created_at', { ascending: false }); if (data) ajouts = data.filter((v) => !v.demande); return data ?? ajouts; };
+/** Une photo pas encore envoyée dans cette discussion, pour l'accueillir à son retour. */
+export const inedite = (c, k) => { const vues = new Set(c.turns.flatMap((t) => [...t.text.matchAll(TAG)].map((m) => m[2]))), l = RANGS[k].slice(1).join(' ').split(' ').filter((v) => !vues.has(v)); return l.length ? `\n\n[photo:${k}-${l[Math.floor(Math.random() * l.length)]}]` : ''; };
 /** Toutes les photos d'un profil : [nom, niveau], de la plus sage à la plus intense. */
 export const vuesDe = (k) => NIVEAUX.map((_, n) => n).flatMap((n) => [...Object.keys(VUES).filter((v) => VUES[v] === n), ...ajouts.filter((a) => a.perso === k && a.niveau === n).map((a) => a.vue), ...(RANGS[k][n]?.split(' ') ?? [])].map((v) => [v, n]));
 export const url = (p, v) => `${BASE}${p}-${v}?v=3`, mini = (p) => `profils/${p}.webp`;

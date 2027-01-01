@@ -133,3 +133,12 @@ test('séduction : photo demandée, photo envoyée', async () => {
   assert.equal(lis('[ok] a', true), '[ok] a\n\n[photo:ines-regard]'); assert.equal(lis('x [photo:ines-va'), 'x [photo:ines-regard]'); assert.equal(lis('rien'), 'rien');
   assert.doesNotMatch(persoPrompt('x', 'ines', [], 2, '', '', [], 1), /Tu gardes d'autres/); assert.match(rappelPhoto(u('photo'), 'ines', r)[0].text, /\[photo:ines-regard\]/);
 });
+test('séduction : photo créée à la demande', async () => {
+  const { trieBalises, resteDe, creees, ordre, SECRETES, persoPrompt, rappelFin, estMineur } = await import('../supabase/functions/_shared/persos.ts');
+  const a = [{ perso: 'ines', vue: 'xabcdefg', niveau: 0, texte: 'au ski', demande: true }], r = resteDe('ines', [], 2, 2), lis = (s, f = false) => { const t = trieBalises('ines', r, creees('ines', [], a)); return [[...s].map(t.pousse).join('') + t.fin(f), t.scene()]; };
+  assert.deepEqual(ordre('ines', a), SECRETES.ines); assert.deepEqual(creees('ines', ['xabcdefg'], a), []);
+  assert.deepEqual(lis('Au ski ?\n\n[creer:au ski, combinaison rouge]', true), ['Au ski ?\n\n', 'au ski, combinaison rouge']); assert.deepEqual(lis('x [creer:sur un cham'), ['x ', 'sur un cham']);
+  assert.deepEqual(lis('[photo:ines-xabcdefg]'), ['[photo:ines-xabcdefg]', '']); assert.deepEqual(lis('[photo:ines-valse] [creer:au ski]'), ['[photo:ines-valse] ', '']); assert.deepEqual(lis('[c'), ['', '']);
+  assert.match(persoPrompt('x', 'ines', [], 2, '', '', a, 1, true), /xabcdefg\] \(au ski\)/); assert.doesNotMatch(persoPrompt('x', 'ines', [], 2, '', '', a, 1), /xabcdefg/);
+  assert.match(rappelFin([{ text: 'ok' }])[0].text, /dernier échange/); assert.ok(estMineur([{ role: 'user', text: 'j’ai 15 ans' }]));
+});

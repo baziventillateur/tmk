@@ -2,16 +2,17 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.33';
-import { avecPhotos, charge, etiquette, persoDe, profils, PROFILS, sansGestes, sansPhotos } from './seduction.js?v=1.33';
-import { changements, coupe, Docs, sansDoc } from './docs.js?v=1.33';
-import { Lire } from './lire.js?v=1.33';
-import { dictee } from './voix.js?v=1.33';
-import { Hist } from './historique.js?v=1.33';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.34';
+import { avecPhotos, charge, etiquette, persoDe, profils, PROFILS, sansGestes, sansPhotos, inedite } from './seduction.js?v=1.34';
+import { changements, coupe, Docs, sansDoc } from './docs.js?v=1.34';
+import { Lire } from './lire.js?v=1.34';
+import { dictee } from './voix.js?v=1.34';
+import { Hist } from './historique.js?v=1.34';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js, voix.js et historique.js.
-const VERSION = '1.33';
+const VERSION = '1.34';
 const VERSIONS = [
+  ['1.34', '01/01/2027 23:10', 'Séduction : demande la photo que tu veux, elle est créée pour toi'],
   ['1.33', '01/01/2027 22:40', 'Séduction : deux photos de plus pour chaque fille, en robe de dentelle'],
   ['1.32', '01/01/2027 22:30', 'Séduction : une photo demandée est envoyée tout de suite'],
   ['1.31', '01/01/2027 19:35', 'Mode séduction : Victoria arrive'],
@@ -19,7 +20,6 @@ const VERSIONS = [
   ['1.29', '01/01/2027 19:20', 'Écouter : une vraie voix. Discussions à renommer, avec la photo du personnage'],
   ['1.28', '01/01/2027 18:50', 'Petites améliorations'],
   ['1.27', '01/01/2027 18:45', 'Séduction : photos corrigées'],
-  ['1.26', '01/01/2027 18:30', 'Petites améliorations du mode séduction'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -64,7 +64,11 @@ function paintSide() {
   const ici = chat(); $('title').innerHTML = ici ? `<button data-gerer="${esc(ici.id)}" aria-label="Renommer ou supprimer cette discussion">${visage(ici)}<span>${esc(titre(ici))}</span></button>` : 'TMK, l’IA débridée';
 }
 const toolsHtml = (t, i, last) => `<button data-copy="${i}">Copier</button><button data-say="${i}">Écouter</button>${last ? '<button data-again>Refaire</button>' : ''}${t.cut ? '<span>Réponse coupée</span>' : ''}`;
-const carte = (t, i) => { const n = t.role === 'assistant' ? changements(t.text).length : 0; return n ? `<div class="dcar"><span class="di">📄</span><span><b>${coupe(t.text) ? 'Document en partie modifié' : 'Ton document est prêt'}</b><small>${n} changement${n > 1 ? 's' : ''} · pour ton usage privé</small></span><button class="go" data-doc="${i}">Télécharger</button></div>` : ''; };
+/** Photo qui n'existe pas encore : créée seulement si la personne touche le bouton, qui dit le prix. */
+const crea = (t, i) => t.creer ? `<button class="crea" data-creer="${i}"${creant === t ? ' disabled' : ''}><span class="di">📸</span><span><b>${creant === t ? 'Photo en cours…' : 'Créer cette photo'}</b><small>${creant === t ? 'Environ 30 secondes' : `« ${esc(t.creer)} »`}</small></span>${creant === t ? '<i class="spin"></i>' : '<em>3 questions</em>'}</button>` : '';
+let creant = null;
+const carte = (t, i) => crea(t, i) + carteDoc(t, i);
+const carteDoc = (t, i) => { const n = t.role === 'assistant' ? changements(t.text).length : 0; return n ? `<div class="dcar"><span class="di">📄</span><span><b>${coupe(t.text) ? 'Document en partie modifié' : 'Ton document est prêt'}</b><small>${n} changement${n > 1 ? 's' : ''} · pour ton usage privé</small></span><button class="go" data-doc="${i}">Télécharger</button></div>` : ''; };
 /** Texte montré : sans le bloc d'un document et, avec un personnage, sans gestes racontés. */
 const clair = (c, s, fini) => persoDe(c) ? sansGestes(sansDoc(s), fini) : sansDoc(s);
 function turnHtml(t, i, last) {
@@ -134,9 +138,9 @@ const payLabel = () => `Payer ${euros(pack)} · ${PACKS[pack].questions} questio
 const packCard = (id) => `<label class="pack"><input type="radio" name="pack" value="${id}" ${id === pack ? 'checked' : ''}><span class="pk">${PACKS[id].tag ? `<em>${PACKS[id].tag}</em>` : ''}<strong>${PACKS[id].questions}</strong><span class="q">questions</span><b>${euros(id)}</b><small>${each(id)}</small></span></label>`;
 function pay() {
   if (!known()) return login(freeAfter ? `Il te reste ${freeAfter} question${freeAfter > 1 ? 's' : ''} gratuite${freeAfter > 1 ? 's' : ''} : donne ton e-mail pour ${freeAfter > 1 ? 'les' : 'la'} débloquer.` : FREE ? 'Tes questions gratuites sont utilisées. Connecte-toi pour continuer.' : 'Connecte-toi pour poser tes questions.');
-  const proof = (d, t, u) => `<li><i>${draw(d)}</i><span><b>${t}</b><small>${u}</small></span></li>`;
+  const pk = persoDe(chat()), nom = PROFILS[pk]?.nom, proof = (d, t, u) => `<li><i>${draw(d)}</i><span><b>${t}</b><small>${u}</small></span></li>`;
   open(payShell(`<fieldset class="packs"><legend>Choisis ton nombre de questions</legend>${Object.keys(PACKS).map(packCard).join('')}</fieldset><p class="once">Une seule fois, sans abonnement</p>`,
-    `<h2 id="payT" tabindex="-1">Continue avec TMK</h2>
+    `${pk ? `<div class="avec"><img src="profils/${pk}.webp" alt="" width="60" height="80"><h2 id="payT" tabindex="-1">Continue avec ${nom}</h2></div>` : '<h2 id="payT" tabindex="-1">Continue avec TMK</h2>'}
     <ul class="proofs">${proof('<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>', 'Disponibles tout de suite', 'Tu reprends ta discussion là où tu en étais.')}${proof('<path d="M4 9h10a5 5 0 0 1 0 10H9M4 9l4-4M4 9l4 4"/>', 'Remboursables 14 jours', 'Les questions non utilisées, sur demande.')}${proof('<path d="M5 12.5 10 17 19 7"/>', 'Comptées seulement si TMK répond', 'Une question refusée ne coûte rien.')}</ul>
     <div id="payErr" role="alert"></div><button class="go" id="buy">${LOCK}<span>${payLabel()}</span></button>
     <p class="safe" id="paySt">Paiement sur la page sécurisée de Stripe. TMK ne voit jamais ta carte.</p>
@@ -164,7 +168,7 @@ async function paid() {
   const show = (icon, t, p, btn) => { open(payShell(`<div class="offer"><p class="sum"><b>${euros(bought)}</b><span><b>${PACKS[bought].questions} questions</b>Paiement unique</span></p></div>`, `<div class="state">${icon}<h2 id="payT" tabindex="-1">${t}</h2><p role="status">${p}</p></div>${btn}`), 'pay'); $('payT').focus(); };
   const verify = async () => {
     show('<i class="spin big"></i>', 'On vérifie ton paiement…', 'Ça prend quelques secondes.', '');
-    for (let i = 0; i < 9; i++) { await refresh().catch(() => {}); if (account.paid > before.paid) { store.set('achat', null); show('<svg class="done" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27l8 8 15-17"/></svg>', 'C’est bon, tes questions sont là', `${account.paid} questions disponibles.`, '<button class="go" id="resume">Reprendre ma discussion</button>'); $('resume').onclick = () => { dlg.close(); $('text').focus(); }; return; } await new Promise((r) => setTimeout(r, 1400)); if (!dlg.open) return; }
+    for (let i = 0; i < 9; i++) { await refresh().catch(() => {}); if (account.paid > before.paid) { store.set('achat', null); show('<svg class="done" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27l8 8 15-17"/></svg>', 'C’est bon, tes questions sont là', `${account.paid} questions disponibles.`, `<button class="go" id="resume">${persoDe(chat()) ? `Reprendre avec ${PROFILS[persoDe(chat())].nom}` : 'Reprendre ma discussion'}</button>`); retour(chat()); $('resume').onclick = () => { dlg.close(); if (!persoDe(chat())) $('text').focus(); }; return; } await new Promise((r) => setTimeout(r, 1400)); if (!dlg.open) return; }
     show('<i class="wait2"></i>', 'Confirmation en attente', 'Stripe n’a pas encore confirmé. Tes questions s’ajouteront toutes seules, inutile de repayer.', '<button class="go" id="again">Vérifier</button>'); $('again').onclick = verify;
   };
   await verify();
@@ -186,6 +190,21 @@ function parler(k) {
   const p = PROFILS[k], c = { id: crypto.randomUUID(), title: `${p.emoji} ${p.nom}`, turns: [{ role: 'assistant', text: `[photo:${k}-1]\n\n${p.salut}` }] };
   if (busy) busy.abort(); dlg.close(); chats.unshift(c); Hist.touche(c); go(c.id);
   if (matchMedia('(hover:hover)').matches) $('text').focus(); // téléphone : le clavier cacherait la photo
+}
+
+/** Après un achat : le personnage reprend la discussion avec une photo encore jamais envoyée. */
+function retour(c) {
+  const k = persoDe(c); if (!k || busy) return; if (c.turns[c.turns.length - 1].role === 'user') return void ask();
+  c.turns.push({ role: 'assistant', text: `Te revoilà. 😊 On en était où ? Tiens, celle-là, je te l’avais gardée.${inedite(c, k)}` }); Hist.touche(c); paint();
+}
+async function creePhoto(c, i) {
+  const t = c?.turns[i], k = persoDe(c); if (!t?.creer || !k || creant) return;
+  if (account.paid < 3) { toast(known() && account.paid ? 'Il te faut 3 questions pour cette photo.' : 'Les photos sur mesure sont réservées aux questions achetées.'); return pay(); }
+  const montre = () => { if (id === c.id && !busy) { const h = $('feed').scrollTop; paint(); $('feed').scrollTop = h; } };
+  creant = t; montre(); const r = await call('tmk-photo', { perso: k, scene: t.creer }).catch(() => null), d = await r?.json().catch(() => null); creant = null;
+  if (d?.vue) { t.text += `\n\n[photo:${k}-${d.vue}]`; delete t.creer; Hist.touche(c); save(); if (id === c.id && !busy) paint(); if (d.offerte) toast('Cette photo existait déjà : rien n’a été compté.'); else if (id !== c.id) toast(`La photo de ${PROFILS[k].nom} est prête.`); }
+  else { if (d?.error === 'NON') delete t.creer; montre(); if (d?.error === 'PAY') pay(); toast({ NON: 'Cette photo-là, non. Demande-lui une autre scène.', FULL: 'Plus de nouvelles photos pour aujourd’hui. Reviens demain.', SLOW: 'Une photo est déjà en cours. Attends un peu.', PAY: 'Il te faut 3 questions pour cette photo.', BLOCKED: 'Ce compte est suspendu.' }[d?.error] ?? 'La photo n’est pas venue. Rien n’a été compté, réessaie.'); }
+  await refresh().catch(() => {});
 }
 
 // ── Question ──
@@ -213,7 +232,7 @@ async function ask() {
   $('feed').querySelectorAll('[data-again]').forEach((b) => b.remove());
   const row = document.createElement('div'); row.innerHTML = '<div class="a"><span class="wait"><i></i><i></i><i></i><span></span></span></div><div class="tools off"><button>Copier</button></div>';
   const el = row.firstChild, words = () => clair(c, text, net).match(/\S+\s*/g) ?? []; $('feed').append(row); follow = true; $('feed').scrollTop = 1e9; $('live').textContent = 'TMK prépare sa réponse';
-  let text = '', code = '', cut = false, net = false; const on = () => id === c.id;
+  let text = '', code = '', cut = false, net = false, creer = ''; const on = () => id === c.id;
   // Attente : on ne dit que ce qui se passe vraiment.
   const say = (t) => { const s = row.querySelector('.wait>span'); if (s && s.textContent !== t) { s.textContent = t; s.className = ''; void s.offsetWidth; s.className = 'say'; } };
   const photo = c.turns[c.turns.length - 1].photos || c.turns[c.turns.length - 1].images?.length; const timers = [[800, persoDe(c) ? `${PROFILS[persoDe(c)].nom} écrit…` : photo ? 'Je regarde ta photo…' : 'Je lis ta question…'], [8000, 'C’est plus long que d’habitude…'], [20000, 'Toujours en cours. Tu peux arrêter.']].map(([ms, t]) => setTimeout(() => say(t), ms));
@@ -242,10 +261,10 @@ async function ask() {
     else {
       if (!persoDe(c)) say('Je prépare ma réponse…');
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
-      for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); const p = buf.split('\n\n'); buf = p.pop(); for (const x of p) { let e; try { e = JSON.parse(x.slice(6)); } catch { continue; } if (e.t === 'text') { text += e.v; if (!row.querySelector('.dprep') && text.includes('<<<DOC')) row.lastChild.insertAdjacentHTML('beforebegin', '<p class="dprep">📄 Je prépare ton fichier…</p>'); } else if (e.t === 'error') code = e.code; else if (e.t === 'done') cut = !!e.cut; } }
+      for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); const p = buf.split('\n\n'); buf = p.pop(); for (const x of p) { let e; try { e = JSON.parse(x.slice(6)); } catch { continue; } if (e.t === 'text') { text += e.v; if (!row.querySelector('.dprep') && text.includes('<<<DOC')) row.lastChild.insertAdjacentHTML('beforebegin', '<p class="dprep">📄 Je prépare ton fichier…</p>'); } else if (e.t === 'creer') creer = String(e.v).slice(0, 200); else if (e.t === 'error') code = e.code; else if (e.t === 'done') cut = !!e.cut; } }
     }
   } catch { if (!ctl.signal.aborted) code ||= 'NET'; }
-  cut ||= coupe(text); net = ctl.received = true; timers.forEach(clearTimeout); const turn = { role: 'assistant', text, ...(cut || code === 'NET' ? { cut: true } : {}) };
+  cut ||= coupe(text); net = ctl.received = true; timers.forEach(clearTimeout); const turn = { role: 'assistant', text, ...(creer ? { creer } : {}), ...(cut || code === 'NET' ? { cut: true } : {}) };
   if (text) { c.turns.push(turn); Hist.touche(c); } // gardé dès la fin du réseau, même si l'animation continue
   await display;
   busy = null; $('send').innerHTML = ARROW; $('send').setAttribute('aria-label', 'Envoyer'); state(); down();
@@ -365,6 +384,7 @@ function supprime(qui) { const parti = chats.find((c) => c.id === qui); if (busy
 $('list').onclick = (e) => { const o = e.target.closest('[data-open]'), g = e.target.closest('[data-gerer]'); if (o) go(o.dataset.open); if (g) gerer(g.dataset.gerer); };
 $('title').onclick = (e) => { const g = e.target.closest('[data-gerer]'); if (g) gerer(g.dataset.gerer); };
 $('feed').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const c = chat();
+  if (b.dataset.creer) return void creePhoto(c, +b.dataset.creer);
   if (b.dataset.doc) { b.disabled = true; Docs.rend(c, +b.dataset.doc).catch(() => null).then((d) => { b.disabled = false; if (!d) return toast('Le document n’est plus sur cet appareil : joins-le à nouveau.'); const a = document.createElement('a'); a.href = URL.createObjectURL(d.blob); a.download = d.nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); }); return; }
   if ('joindre' in b.dataset) return $('pick').click();
   if ('seduction' in b.dataset) return profils({ open, parler, discussions: () => chats, charge: () => charge(sb) });
