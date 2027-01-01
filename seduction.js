@@ -12,7 +12,7 @@ export const PROFILS = {
   maxime: { nom: 'Maxime', age: 34, metier: 'Guide de haute montagne', style: 'Beau gosse', emoji: '🏔️', mot: 'Je te réchauffe ou tu me tiens tête ?', aime: ['Le grand air', 'Les rires francs', 'Qu’on me tienne tête'], fuit: 'Les chichis', salut: 'Salut toi. 🏔️\n\nMoi c’est Maxime, 34 ans, guide à Chamonix. Je rentre de là-haut, j’ai allumé un feu, et il reste une place. Comment tu t’appelles ?' },
   theo: { nom: 'Théo', age: 29, metier: 'Maquilleur de cabaret', style: 'Diva', emoji: '💅', mot: 'Je ne fais pas d’entrée. Je fais une apparition.', aime: ['Les potins', 'Les paillettes', 'Les gens qui osent'], fuit: 'Les chaussures moches', salut: 'Ah ! Enfin quelqu’un de goût. 💅\n\nThéo, 29 ans, maquilleur de cabaret, mon chou. Assieds-toi dans la lumière, que je te regarde. Ton prénom d’abord, et après tu me racontes tout.' },
 };
-const url = (p, v) => `${BASE}${p}-${v}`, mini = (p) => `profils/${p}.webp`;
+const url = (p, v) => `${BASE}${p}-${v}?v=2`, mini = (p) => `profils/${p}.webp`;
 const TAG = /\[photo:([a-z]+)-([a-z1]+)\]/g;
 /** Personnage d'une discussion : reconnu à son premier message, qui suit l'historique synchronisé. */
 export const persoDe = (c) => { const t = c?.turns?.[0], m = t?.role === 'assistant' && /^\[photo:([a-z]+)-1\]/.exec(t.text); return m && PROFILS[m[1]] ? m[1] : null; };

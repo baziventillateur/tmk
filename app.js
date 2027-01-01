@@ -2,14 +2,15 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.21';
-import { avecPhotos, etiquette, persoDe, profils, PROFILS, sansPhotos } from './seduction.js?v=1.21';
-import { dictee } from './voix.js?v=1.21';
-import { Hist } from './historique.js?v=1.21';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.22';
+import { avecPhotos, etiquette, persoDe, profils, PROFILS, sansPhotos } from './seduction.js?v=1.22';
+import { dictee } from './voix.js?v=1.22';
+import { Hist } from './historique.js?v=1.22';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js, voix.js et historique.js.
-const VERSION = '1.21';
+const VERSION = '1.22';
 const VERSIONS = [
+  ['1.22', '01/01/2027 16:50', 'Deux photos refaites'],
   ['1.21', '01/01/2027 16:45', 'Mode séduction : sept profils, et des photos floutées qui se dévoilent en discutant'],
   ['1.20', '01/01/2027 16:40', 'Mode Séduction : cinq profils à qui parler, qui t’envoient leurs photos'],
   ['1.19', '01/01/2027 16:10', 'Bas de page allégé'],
@@ -17,7 +18,6 @@ const VERSIONS = [
   ['1.17', '31/12/2026 20:50', 'Petites améliorations'],
   ['1.16', '31/12/2026 20:25', 'Le nombre de questions gratuites est affiché dès l’arrivée'],
   ['1.15', '31/12/2026 20:05', 'Tes discussions et tes photos te suivent sur tous tes appareils quand tu es connecté'],
-  ['1.14', '31/12/2026 19:35', 'Dictée en direct : tes mots s’affichent pendant que tu parles, avec l’onde de ta voix, puis ils sont corrigés'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
