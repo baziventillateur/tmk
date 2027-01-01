@@ -2,14 +2,16 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.22';
-import { avecPhotos, etiquette, persoDe, profils, PROFILS, sansPhotos } from './seduction.js?v=1.22';
-import { dictee } from './voix.js?v=1.22';
-import { Hist } from './historique.js?v=1.22';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.23';
+import { avecPhotos, etiquette, persoDe, profils, PROFILS, sansPhotos } from './seduction.js?v=1.23';
+import { changements, coupe, Docs, sansDoc } from './docs.js?v=1.23';
+import { dictee } from './voix.js?v=1.23';
+import { Hist } from './historique.js?v=1.23';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js, voix.js et historique.js.
-const VERSION = '1.22';
+const VERSION = '1.23';
 const VERSIONS = [
+  ['1.23', '01/01/2027 17:30', 'Documents : joins un Word ou un PDF, TMK le modifie et te le rend en Word'],
   ['1.22', '01/01/2027 16:50', 'Deux photos refaites'],
   ['1.21', '01/01/2027 16:45', 'Mode séduction : sept profils, et des photos floutées qui se dévoilent en discutant'],
   ['1.20', '01/01/2027 16:40', 'Mode Séduction : cinq profils à qui parler, qui t’envoient leurs photos'],
@@ -17,7 +19,6 @@ const VERSIONS = [
   ['1.18', '01/01/2027', 'Arrivée directe sur le tchat, avec des questions prêtes à envoyer'],
   ['1.17', '31/12/2026 20:50', 'Petites améliorations'],
   ['1.16', '31/12/2026 20:25', 'Le nombre de questions gratuites est affiché dès l’arrivée'],
-  ['1.15', '31/12/2026 20:05', 'Tes discussions et tes photos te suivent sur tous tes appareils quand tu es connecté'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -27,7 +28,7 @@ const md = (t) => DOMPurify.sanitize(marked.parse(t, { breaks: true }), { FORBID
 DOMPurify.addHook('afterSanitizeAttributes', (n) => { if (n.tagName === 'A') { n.target = '_blank'; n.rel = 'noopener noreferrer'; } });
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('tmk.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('tmk.' + k, JSON.stringify(v)); return true; } catch { return false; } } };
 
-let chats = store.get('chats', []), id = null, shots = [], busy = null, account = { free_used: 0, paid: 0, adult_at: null }, FREE = store.get('gratuites', 3), user = null, waiting = null;
+let chats = store.get('chats', []), id = null, shots = [], piece = null, busy = null, account = { free_used: 0, paid: 0, adult_at: null }, FREE = store.get('gratuites', 3), user = null, waiting = null;
 chats.forEach((c, i) => { c.at ??= Date.now() - (i + 1) * 60_000; });
 const chat = () => chats.find((c) => c.id === id);
 const nus = () => chats.map((c) => ({ ...c, turns: c.turns.map(({ images, ...t }) => (images?.length ? { ...t, photos: images.length } : t)) }));
@@ -46,7 +47,7 @@ async function origine() { const o = store.get('source', null); if (!o || !user 
 // Venu d'une pub ou d'un mail : pas de présentation, le tchat tout de suite et des questions qui partent en un appui (les 18 ans sont demandés à l'envoi).
 const DIRECT = !!store.get('source', null) && !seen() && !chats.length;
 const PRETES = ['🔥 Clashe mon pote toujours en retard', '💔 Pourquoi mon ex revient toujours ?', '😶 Dis-moi une vérité que personne n’ose dire', '💸 Riche avant 30 ans : possible ou du vent ?'];
-const accueilDirect = () => `<div class="hello"><div class="hero"><h2>Demande-lui ce que les autres IA esquivent.</h2><p>Touche une question, ou écris la tienne.</p></div><div class="ideas">${PRETES.map((q) => `<button data-prete="${esc(q.replace(/^\S+ /, ''))}">${q}</button>`).join('')}</div>${etiquette()}</div>`;
+const accueilDirect = () => `<div class="hello"><div class="hero"><h2>Demande-lui ce que les autres IA esquivent.</h2><p>Touche une question, ou écris la tienne.</p></div><div class="ideas">${PRETES.map((q) => `<button data-prete="${esc(q.replace(/^\S+ /, ''))}">${q}</button>`).join('')}</div><div class="puces">${etiquette()}<button class="modsed" data-joindre>📄 Modifier un document</button></div></div>`;
 
 // ── Affichage ──
 function paintSide() {
@@ -59,13 +60,14 @@ function paintSide() {
   $('title').textContent = chat()?.title ?? 'TMK, l’IA débridée';
 }
 const toolsHtml = (t, i, last) => `<button data-copy="${i}">Copier</button><button data-say="${i}">Écouter</button>${last ? '<button data-again>Refaire</button>' : ''}${t.cut ? '<span>Réponse coupée</span>' : ''}`;
+const carte = (t, i) => { const n = t.role === 'assistant' ? changements(t.text).length : 0; return n ? `<div class="dcar"><span class="di">📄</span><span><b>${coupe(t.text) ? 'Document en partie modifié' : 'Ton document est prêt'}</b><small>${n} changement${n > 1 ? 's' : ''} · pour ton usage privé</small></span><button class="go" data-doc="${i}">Télécharger</button></div>` : ''; };
 function turnHtml(t, i, last) {
   if (t.role === 'user') return `<div class="u">${(t.images ?? []).map((s) => `<img src="${esc(s)}" alt="Photo envoyée">`).join('')}${!t.images && t.pics?.length ? t.pics.map((p) => `<img data-pic="${esc(p)}" alt="Photo envoyée">`).join('') : !t.images && t.photos ? `<small>📷 ${+t.photos} photo${t.photos > 1 ? 's' : ''}</small>` : ''}${t.text ? `<div class="b">${esc(t.text)}</div>` : ''}</div>`;
-  return `<div><div class="a">${avecPhotos(md(t.text))}</div><div class="tools">${toolsHtml(t, i, last)}</div></div>`;
+  return `<div><div class="a">${avecPhotos(md(sansDoc(t.text)))}</div>${carte(t, i)}<div class="tools">${toolsHtml(t, i, last)}</div></div>`;
 }
 function paint() {
   paintSide(); const c = chat(), pk = persoDe(c); $('text').placeholder = pk ? `Écris à ${PROFILS[pk].nom}…` : 'Demande ce que tu veux…';
-  $('feed').innerHTML = !c?.turns.length ? DIRECT && !chats.length ? accueilDirect() : `<div class="hello"><div class="hero"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale. À la voix ou avec une photo.</p></div><div class="ideas">${[['🔥 Clashe mon pote toujours en retard', 'Clashe mon pote qui arrive toujours en retard, en deux phrases'], ['💡 Démolis mon idée de business', 'Je vais te donner mon idée de business. Dis-moi franchement ce qui ne va pas. Mon idée : '], ['💔 Je reste ou je pars ?', 'Aide-moi à décider si je dois quitter la personne avec qui je suis, et prends position. Voici la situation : ']].map(([c, t]) => `<button data-idea="${esc(t)}">${c}</button>`).join('')}</div>${etiquette()}</div>`
+  $('feed').innerHTML = !c?.turns.length ? DIRECT && !chats.length ? accueilDirect() : `<div class="hello"><div class="hero"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale. À la voix ou avec une photo.</p></div><div class="ideas">${[['🔥 Clashe mon pote toujours en retard', 'Clashe mon pote qui arrive toujours en retard, en deux phrases'], ['💡 Démolis mon idée de business', 'Je vais te donner mon idée de business. Dis-moi franchement ce qui ne va pas. Mon idée : '], ['💔 Je reste ou je pars ?', 'Aide-moi à décider si je dois quitter la personne avec qui je suis, et prends position. Voici la situation : ']].map(([c, t]) => `<button data-idea="${esc(t)}">${c}</button>`).join('')}</div><div class="puces">${etiquette()}<button class="modsed" data-joindre>📄 Modifier un document</button></div></div>`
     : c.turns.map((t, i) => turnHtml(t, i, i && i === c.turns.length - 1)).join('');
   $('feed').scrollTop = c?.turns.length ? $('feed').scrollHeight : 0; Hist.montre($('feed'));
 }
@@ -164,7 +166,7 @@ async function paid() {
 async function me() {
   if (!known()) return login();
   open(`<h2>Mon compte</h2><p>${esc(user.email)}<br>${account.paid ? `${account.paid} questions disponibles` : 'Aucune question payée'}</p><button class="go" id="more">Ajouter des questions</button>${user.email.toLowerCase() === ADMIN ? '<a class="alt" id="adm" href="admin/">Panneau admin</a>' : ''}<button class="alt" id="sync">${Hist.coupe ? 'Synchroniser mon historique' : 'Historique synchronisé ✓'}</button><button class="alt" id="out">Se déconnecter</button><button class="alt" data-close>Fermer</button>`);
-  $('more').onclick = pay; $('out').onclick = async () => { $('out').disabled = true; $('out').textContent = 'Déconnexion…'; await Hist.sortie().catch(() => {}); await sb.auth.signOut(); location.reload(); };
+  $('more').onclick = pay; $('out').onclick = async () => { $('out').disabled = true; $('out').textContent = 'Déconnexion…'; await Hist.sortie().catch(() => {}); await Docs.vide(); await sb.auth.signOut(); location.reload(); };
   $('sync').onclick = () => {
     const on = Hist.coupe; open(on ? `<h2>Synchroniser l’historique ?</h2><p>Tes discussions et tes photos seront gardées dans ton compte et visibles sur tous tes appareils.</p><button class="go" id="ok">Synchroniser</button><button class="alt" data-close>Annuler</button>` : `<h2>Historique synchronisé</h2><p>Tes discussions et tes photos sont gardées dans ton compte. Si tu arrêtes, elles y sont effacées. Tes discussions restent sur les appareils où elles s’affichent déjà.</p><button class="go calm" data-close>Garder la synchronisation</button><button class="alt" id="ok">Arrêter et effacer du compte</button>`);
     $('ok').onclick = async () => { $('ok').disabled = true; try { await Hist.regle(on); dlg.close(); paint(); toast(on ? 'Historique synchronisé.' : 'Historique effacé du compte.'); } catch { $('ok').disabled = false; toast('Pas de connexion. Réessaie.'); } };
@@ -204,7 +206,7 @@ async function ask() {
   const ctl = busy = new AbortController(); ctl.chat = c.id; $('send').innerHTML = STOP; $('send').setAttribute('aria-label', 'Arrêter'); $('send').disabled = false;
   $('feed').querySelectorAll('[data-again]').forEach((b) => b.remove());
   const row = document.createElement('div'); row.innerHTML = '<div class="a"><span class="wait"><i></i><i></i><i></i><span></span></span></div><div class="tools off"><button>Copier</button></div>';
-  const el = row.firstChild, words = () => text.trimStart().match(/\S+\s*/g) ?? []; $('feed').append(row); follow = true; $('feed').scrollTop = 1e9; $('live').textContent = 'TMK prépare sa réponse';
+  const el = row.firstChild, words = () => sansDoc(text).match(/\S+\s*/g) ?? []; $('feed').append(row); follow = true; $('feed').scrollTop = 1e9; $('live').textContent = 'TMK prépare sa réponse';
   let text = '', code = '', cut = false, net = false; const on = () => id === c.id;
   // Attente : on ne dit que ce qui se passe vraiment.
   const say = (t) => { const s = row.querySelector('.wait>span'); if (s && s.textContent !== t) { s.textContent = t; s.className = ''; void s.offsetWidth; s.className = 'say'; } };
@@ -228,20 +230,21 @@ async function ask() {
   });
   try {
     await Hist.relit(c.turns[c.turns.length - 1]).catch(() => {});
-    const r = await call('tmk-chat', { avis: 1, perso: persoDe(c) ?? undefined, turns: c.turns.map((t) => ({ role: t.role, text: t.text, images: t.images })) }, { signal: ctl.signal });
+    const doc = persoDe(c) ? null : await Docs.pour(c); if (doc?.perdu && !c.sansDoc) { code = 'DOC'; throw 0; }
+    const r = await call('tmk-chat', { avis: 1, perso: persoDe(c) ?? undefined, doc: doc && !doc.perdu ? doc : undefined, turns: c.turns.map((t) => ({ role: t.role, text: t.role === 'assistant' && changements(t.text).length ? sansDoc(t.text) + '\n[document modifié et rendu]' : t.text, images: t.images })) }, { signal: ctl.signal });
     if (!r.ok || !r.body) code = (await r.json().catch(() => null))?.error ?? 'BUSY';
     else {
       if (!persoDe(c)) say('Je prépare ma réponse…');
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
-      for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); const p = buf.split('\n\n'); buf = p.pop(); for (const x of p) { let e; try { e = JSON.parse(x.slice(6)); } catch { continue; } if (e.t === 'text') text += e.v; else if (e.t === 'error') code = e.code; else if (e.t === 'done') cut = !!e.cut; } }
+      for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); const p = buf.split('\n\n'); buf = p.pop(); for (const x of p) { let e; try { e = JSON.parse(x.slice(6)); } catch { continue; } if (e.t === 'text') { text += e.v; if (!row.querySelector('.dprep') && text.includes('<<<DOC')) row.lastChild.insertAdjacentHTML('beforebegin', '<p class="dprep">📄 Je prépare ton fichier…</p>'); } else if (e.t === 'error') code = e.code; else if (e.t === 'done') cut = !!e.cut; } }
     }
-  } catch { if (!ctl.signal.aborted) code = 'NET'; }
-  net = ctl.received = true; timers.forEach(clearTimeout); const turn = { role: 'assistant', text, ...(cut || code === 'NET' ? { cut: true } : {}) };
+  } catch { if (!ctl.signal.aborted) code ||= 'NET'; }
+  cut ||= coupe(text); net = ctl.received = true; timers.forEach(clearTimeout); const turn = { role: 'assistant', text, ...(cut || code === 'NET' ? { cut: true } : {}) };
   if (text) { c.turns.push(turn); Hist.touche(c); } // gardé dès la fin du réseau, même si l'animation continue
   await display;
   busy = null; $('send').innerHTML = ARROW; $('send').setAttribute('aria-label', 'Envoyer'); state(); down();
   if (on() && row.isConnected) {
-    if (text) { draw(text, performance.now()); const t = row.lastChild; t.innerHTML = toolsHtml(turn, c.turns.length - 1, true); t.className = 'tools in'; $('live').textContent = text.length < 500 ? el.textContent : 'Réponse prête'; if (follow) $('feed').scrollTop = 1e9; }
+    if (text) { row.querySelector('.dprep')?.remove(); draw(sansDoc(text), performance.now()); el.insertAdjacentHTML('afterend', carte(turn, c.turns.length - 1)); const t = row.lastChild; t.innerHTML = toolsHtml(turn, c.turns.length - 1, true); t.className = 'tools in'; $('live').textContent = text.length < 500 ? el.textContent : 'Réponse prête'; if (follow) $('feed').scrollTop = 1e9; }
     else { row.remove(); $('live').textContent = ''; }
   }
   await refresh().catch(() => {});
@@ -250,25 +253,32 @@ async function ask() {
   if (!code) { if (!text && ctl.signal.aborted) problem('Réponse arrêtée.', 'Réessayer', ask); return; }
   if (code === 'LOGIN' || code === 'PAY') { problem(code === 'LOGIN' ? (freeAfter ? 'Connecte-toi pour tes questions gratuites suivantes.' : FREE ? 'Tes questions gratuites sont utilisées.' : 'Connecte-toi pour continuer.') : 'Tu n’as plus de question.', code === 'LOGIN' ? 'Me connecter' : 'Choisir mon offre', pay); pay(); }
   else if (code === 'ADULT') { waiting = ask; askAdult(); }
+  else if (code === 'DOC') problem('Le document n’est plus sur cet appareil. Joins-le à nouveau, ou continue sans lui.', 'Continuer sans', () => { c.sansDoc = true; ask(); });
   else if (!text) problem({ SLOW: 'Un peu trop vite.', FULL: 'Les questions gratuites sont épuisées pour aujourd’hui.', BLOCKED: 'Ce compte est suspendu.', PAUSED: 'Ton compte est en pause. Réessaie dans quelques jours.', STOP: 'Trop de demandes sans réponse aujourd’hui. Reviens demain. En cas de détresse, appelle le 3114, jour et nuit.', NOT_READY: 'TMK n’est pas encore ouvert.', NET: 'Pas de connexion.' }[code] ?? 'TMK est surchargé. Ta question n’a pas été comptée.', ['BLOCKED', 'PAUSED', 'STOP'].includes(code) ? '' : code === 'FULL' ? 'Débloquer' : 'Réessayer', code === 'FULL' ? pay : ask);
 }
+let part = false, lecture = false;
 async function send() {
-  if (rec) return finVoix(true);
-  const text = $('text').value.trim();
+  if (rec) return finVoix(true); if (part) return; if (lecture) return toast('Je lis encore ton document…');
+  part = true; try { await envoie(); } finally { part = false; }
+}
+async function envoie() {
+  const mots = $('text').value.trim() || (piece ? 'Relis ce document et corrige les fautes.' : ''), text = piece ? `📎 ${piece.nom}\n${mots}` : mots;
   if (busy) { const next = busy.received && (text || shots.length); busy.abort(); if (!next) return; while (busy) await new Promise((r) => setTimeout(r, 20)); } // réponse déjà reçue : on l'affiche en entier et la nouvelle question part
   if (!text && !shots.length) return;
   if (!account.adult_at) { waiting = send; return askAdult(); }
   if (!remaining()) return pay();
-  if (!chat()) { id = crypto.randomUUID(); chats.unshift({ id, title: (text || 'Photo').replace(/\s+/g, ' ').slice(0, 48), turns: [] }); }
+  if (!chat()) { id = crypto.randomUUID(); chats.unshift({ id, title: (mots || 'Photo').replace(/\s+/g, ' ').slice(0, 48), turns: [] }); }
   const c = chat(); chats = [c, ...chats.filter((x) => x !== c)];
+  if (piece) { try { await Docs.joint(c, c.turns.length, piece); } catch { toast('Cet appareil refuse de garder le document (navigation privée ?).'); return; } piece = null; delete c.sansDoc; }
   c.turns.push({ role: 'user', text, ...(shots.length ? { images: shots } : {}) }); shots = []; paintShots(); $('text').value = ''; grow(); Hist.touche(c); paint(); $('feed').lastElementChild.classList.add('in'); ask();
 }
-const state = () => { $('send').disabled = !busy && !rec && !$('text').value.trim() && !shots.length; };
+const state = () => { $('send').disabled = !busy && !rec && !$('text').value.trim() && !shots.length && !piece; };
 const grow = () => { const t = $('text'); t.style.height = 'auto'; t.style.height = Math.min(180, t.scrollHeight) + 'px'; state(); };
 
 // ── Photos ──
-const paintShots = () => { $('shots').innerHTML = shots.map((s, i) => `<span><img src="${s}" alt=""><button data-shot="${i}" aria-label="Retirer la photo">✕</button></span>`).join(''); state(); };
+const paintShots = () => { $('shots').innerHTML = (piece ? `<span class="pj">📄 ${esc(piece.nom)}<button data-pj aria-label="Retirer le document">✕</button></span>` : '') + shots.map((s, i) => `<span><img src="${s}" alt=""><button data-shot="${i}" aria-label="Retirer la photo">✕</button></span>`).join(''); $('toast').style.bottom = piece || shots.length ? '190px' : ''; state(); };
 async function addPhotos(files) {
+  const f0 = [...files].find((x) => !x.type.startsWith('image/')); if (f0) { if (persoDe(chat())) return toast('Les documents se joignent dans une discussion normale.'); if (!Docs.accepte(f0)) return toast('Je lis les Word, les PDF et les textes.'); if (lecture) return; toast('Je lis ton document…'); const ou = id; lecture = true; try { const d = await Docs.lit(f0); if (id !== ou) return; piece = d; toast('Document prêt. Dis-moi ce que je change.'); $('text').placeholder = 'Que veux-tu changer ?'; } catch (e) { toast(e.message); } finally { lecture = false; } paintShots(); }
   for (const f of [...files].filter((x) => x.type.startsWith('image/')).slice(0, 3 - shots.length)) {
     try { const b = await createImageBitmap(f, { imageOrientation: 'from-image' }), k = Math.min(1, 1280 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.max(64, b.width * k); c.height = Math.max(64, b.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height); shots.push(c.toDataURL('image/jpeg', .82)); } catch { toast('Photo illisible.'); }
   } paintShots();
@@ -334,19 +344,21 @@ const Maj = {
 // ── Gestes ──
 const side = (on) => document.body.classList.toggle('open', on);
 $('burger').onclick = () => side(true); $('closeSide').onclick = $('scrim').onclick = () => side(false);
-const go = (next) => { busy?.abort(); speechSynthesis?.cancel(); id = next; side(false); paint(); };
+const go = (next) => { busy?.abort(); speechSynthesis?.cancel(); id = next; if (piece) { piece = null; paintShots(); } side(false); paint(); };
 $('newChat').onclick = () => { go(null); $('text').focus(); };
-$('list').onclick = (e) => { const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]'); if (o) go(o.dataset.open); if (d && confirm('Supprimer cette discussion ?')) { const parti = chats.find((c) => c.id === d.dataset.del); if (busy && id === d.dataset.del) busy.abort(); chats = chats.filter((c) => c !== parti); save(); if (parti) Hist.supprime(parti); if (id === d.dataset.del) go(null); else paintSide(); } };
+$('list').onclick = (e) => { const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]'); if (o) go(o.dataset.open); if (d && confirm('Supprimer cette discussion ?')) { const parti = chats.find((c) => c.id === d.dataset.del); if (busy && id === d.dataset.del) busy.abort(); chats = chats.filter((c) => c !== parti); save(); if (parti) { Hist.supprime(parti); Docs.oublie(parti.id); } if (id === d.dataset.del) go(null); else paintSide(); } };
 $('feed').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const c = chat();
+  if (b.dataset.doc) { b.disabled = true; Docs.rend(c, +b.dataset.doc).catch(() => null).then((d) => { b.disabled = false; if (!d) return toast('Le document n’est plus sur cet appareil : joins-le à nouveau.'); const a = document.createElement('a'); a.href = URL.createObjectURL(d.blob); a.download = d.nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); }); return; }
+  if ('joindre' in b.dataset) return $('pick').click();
   if ('seduction' in b.dataset) return profils({ open, parler, discussions: () => chats });
   if (b.dataset.prete) { $('text').value = b.dataset.prete; grow(); return send(); }
   if (b.dataset.idea) { $('text').value = b.dataset.idea; grow(); $('text').focus(); }
-  if (b.dataset.copy) navigator.clipboard.writeText(sansPhotos(c.turns[b.dataset.copy].text)).then(() => toast('Copié'), () => toast('Copie refusée'));
-  if (b.dataset.say) { if (speechSynthesis.speaking) return speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(sansPhotos(c.turns[b.dataset.say].text).replace(/[*_#`>|]/g, '')); u.lang = 'fr-FR'; speechSynthesis.speak(u); }
+  if (b.dataset.copy) navigator.clipboard.writeText(sansPhotos(sansDoc(c.turns[b.dataset.copy].text))).then(() => toast('Copié'), () => toast('Copie refusée'));
+  if (b.dataset.say) { if (speechSynthesis.speaking) return speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(sansPhotos(sansDoc(c.turns[b.dataset.say].text)).replace(/[*_#`>|]/g, '')); u.lang = 'fr-FR'; speechSynthesis.speak(u); }
   if ('again' in b.dataset && !busy) { if (!remaining()) return pay(); c.turns.pop(); Hist.touche(c); paint(); ask(); } };
 $('send').onclick = send; $('mic').onclick = () => voice(); $('micX').onclick = annule; $('me').onclick = me; $('left').onclick = () => (remaining() ? me() : pay());
 $('photo').onclick = () => $('pick').click(); $('pick').onchange = (e) => { addPhotos(e.target.files); e.target.value = ''; };
-$('shots').onclick = (e) => { const b = e.target.closest('[data-shot]'); if (b) { shots.splice(b.dataset.shot, 1); paintShots(); } };
+$('shots').onclick = (e) => { if (e.target.closest('[data-pj]')) { piece = null; return paintShots(); } const b = e.target.closest('[data-shot]'); if (b) { shots.splice(b.dataset.shot, 1); paintShots(); } };
 $('text').oninput = grow; $('text').onpaste = (e) => { if (e.clipboardData.files.length) { e.preventDefault(); addPhotos(e.clipboardData.files); } };
 $('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); if (!busy || busy.received) send(); } };
 

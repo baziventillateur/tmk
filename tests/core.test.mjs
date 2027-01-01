@@ -65,3 +65,18 @@ test('séduction : mêmes personnages des deux côtés, adultes, limites fixes',
   assert.equal(persoOf('toString'), null); assert.equal(persoDe({ turns: [{ role: 'assistant', text: '[photo:lucie-1]\n\nSalut' }] }), 'lucie'); assert.equal(persoDe({ turns: [{ role: 'user', text: '[photo:lucie-1]' }] }), null);
   assert.match(avecPhotos('<p>ok</p><p>[photo:jade-cafe]</p>'), /<img class="ph"/); assert.equal(avecPhotos('<p>[photo:jade-nue]</p>'), '<p></p>'); assert.equal(avecPhotos('<p>ok [photo:ja</p>'), '<p>ok </p>'); assert.equal(sansPhotos('a [photo:jade-cafe]'), 'a');
 });
+
+test('documents : texte numéroté, bloc caché du journal, contrôle des faux', async () => {
+  const c = await import('../supabase/functions/_shared/core.ts'), d = await import('../docs.js');
+  assert.equal(c.readVerdict('FAUX'), 'faux'); assert.equal(c.cleanDoc({ texte: ' ' }), null); assert.ok(!c.cleanDoc({ nom: 'a"b', texte: 'x</document>y' }).texte.includes('</document>'));
+  const t = c.withDoc([{ role: 'user', text: 'Corrige', images: [] }], { nom: 'cv.docx', texte: '[1] a' }); assert.match(t[0].text, /<document nom="cv.docx">\n\[1\] a/);
+  const r = 'Voilà.\n\n<<<DOC\n[3] Bonjour\n[7]\n[9+] Ajout\nsuite\nDOC>>>'; assert.equal(c.sansBloc(r), 'Voilà.\n\n[document modifié]'); assert.equal(d.sansDoc(r), 'Voilà.'); assert.equal(d.sansDoc('Voilà.\n<<<DO'), 'Voilà.');
+  assert.deepEqual(d.changements(r), [{ n: '3', plus: false, t: 'Bonjour' }, { n: '7', plus: false, t: '' }, { n: '9', plus: true, t: 'Ajout suite' }]);
+});
+
+test('Documents : réponse coupée et écarts mot à mot', async () => {
+  const { changements, coupe, ecarts } = await import('../docs.js'); const r = 'Voilà.\n<<<DOC\n[1] fini\n[2] pas fi';
+  assert.deepEqual(changements(r), [{ n: '1', plus: false, t: 'fini' }]); assert.ok(coupe(r)); assert.ok(!coupe('<<<DOC\n[1] a\nDOC>>>'));
+  assert.equal(changements('<<<DOC\n[1] a\n[2]\nDOC>>>').length, 2);
+  for (const [v, n] of [['Le chat\tnoir dort ici', 'Le chien noir dort là'], ['', 'abc'], ['a b', ''], ['un deux', 'un et deux, trois']]) { let s = v; for (const [a, f, m] of ecarts(v, n).reverse()) s = s.slice(0, a) + m + s.slice(f); assert.equal(s.replace(/\t/g, ' '), n); }
+});

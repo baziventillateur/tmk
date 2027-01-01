@@ -1,5 +1,5 @@
 // Une question = un contrôle, puis une réponse en flux. Journal (question et réponse, sans compte) seulement si la page affiche l'avis aux visiteurs.
-import { BASE_PROMPT, cleanTurns, cost, CRITERIA, FIRST_WORDS, FIXED_PROMPT, FREE_DAY_CAP, judge, JUDGE_BASE, JUDGE_END, LOCK, LOCK_PROMPT, mask, MODELS, type Model, overcautious, readLine, readVerdict, refusal, REFUSALS, RULES, strictest, systemPrompt, toMessages, type Verdict } from "../_shared/core.ts";
+import { BASE_PROMPT, cleanDoc, cleanTurns, cost, CRITERIA, DOC_RULES, FAUX, FIRST_WORDS, FIXED_PROMPT, FREE_DAY_CAP, judge, JUDGE_BASE, JUDGE_END, LOCK, LOCK_PROMPT, mask, MODELS, type Model, overcautious, PAPIERS, readLine, readVerdict, refusal, REFUSALS, RULES, sansBloc, strictest, systemPrompt, toMessages, type Verdict, withDoc } from "../_shared/core.ts";
 import { persoOf, persoPrompt, vuesDe } from "../_shared/persos.ts";
 import { cors, db, ipHash, json, person } from "../_shared/http.ts";
 const API = "https://api.venice.ai/api/v1/chat/completions";
@@ -22,7 +22,7 @@ Deno.serve(async (req) => {
   }
   const key = Deno.env.get("VENICE_API_KEY");
   if (!key) return json({ error: "NOT_READY" }, 503);
-  const turns = cleanTurns(body?.turns), perso = persoOf(body?.perso);
+  const turns = cleanTurns(body?.turns), perso = persoOf(body?.perso), doc = perso ? null : cleanDoc(body?.doc);
   if (!turns.length) return json({ error: "EMPTY" }, 400);
   const [{ data: account }, { data: settings }] = await Promise.all([db.from("tmk_accounts").select("adult_at").eq("user_id", user.id).maybeSingle(), db.from("tmk_settings").select("key, value")]);
   const setting = (k: string) => settings?.find((s) => s.key === k)?.value as string | undefined;
@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
   const giveBack = () => db.rpc("tmk_give_back", { p_user: user.id, p_kind: kind, p_ip, p_device });
 
   const headers = { "Content-Type": "application/json", Authorization: `Bearer ${key}` };
-  const messages = toMessages(turns);
+  const messages = toMessages(withDoc(turns, doc));
   const call = (payload: Record<string, unknown>, signal: AbortSignal) => fetch(API, { method: "POST", signal, headers, body: JSON.stringify({ ...payload, venice_parameters: { include_venice_system_prompt: false, strip_thinking_response: true, disable_thinking: true, enable_web_search: "off" } }) });
 
   // Contrôle avant réponse. S'il ne répond pas clairement, la question est rendue.
@@ -52,8 +52,10 @@ Deno.serve(async (req) => {
     return null;
   };
   // Le verrou contrôle chaque question, en même temps que les textes du panneau.
-  const [main, lock] = await Promise.all([control(judge(setting("criteres"), setting("socle"), setting("rappel"))), control(LOCK)]);
-  const verdict = strictest(main, lock);
+  // Document ou photo : un contrôle de plus, contre les faux.
+  const papier = !perso && (doc || turns[turns.length - 1].images.length);
+  const [main, lock, faux] = await Promise.all([control(judge(setting("criteres"), setting("socle"), setting("rappel"))), control(LOCK), papier ? control(FAUX) : "ok" as Verdict]);
+  const verdict = strictest(strictest(main, faux), lock);
   if (!verdict) { await giveBack(); if (spent) await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 0, p_cost: spent, p_free: kind === "free" }); return json({ error: "BUSY" }, 503); }
 
   const enc = new TextEncoder();
@@ -63,7 +65,7 @@ Deno.serve(async (req) => {
       let said = "";
       const note = async () => {
         if (body?.avis !== 1) return; const q = turns[turns.length - 1];
-        const { error } = await db.rpc("tmk_log_add", { p_question: mask(q.text), p_answer: mask(said), p_verdict: verdict, p_paid: kind === "paid", p_photos: q.images.length });
+        const { error } = await db.rpc("tmk_log_add", { p_question: mask(q.text), p_answer: mask(sansBloc(said)), p_verdict: verdict, p_paid: kind === "paid", p_photos: q.images.length });
         if (error) console.error("tmk log", error.code);
       };
       const send = (e: { t: string; v?: string; [k: string]: unknown }) => { if (e.t === "text") said += e.v ?? ""; try { c.enqueue(enc.encode(`data: ${JSON.stringify(e)}\n\n`)); } catch { /* parti */ } };
@@ -71,11 +73,11 @@ Deno.serve(async (req) => {
       try {
         if (verdict !== "ok") {
           // Refus et message d'aide : jamais facturés.
-          await giveBack(); if (verdict !== "aide") await db.rpc("tmk_refused", { p_user: user.id, p_ip }); send({ t: "text", v: refusal(verdict, setting(`refus_${verdict}`)) }); send({ t: "done", free: true });
+          await giveBack(); if (verdict !== "aide" && verdict !== "faux") await db.rpc("tmk_refused", { p_user: user.id, p_ip }); send({ t: "text", v: refusal(verdict, setting(`refus_${verdict}`)) }); send({ t: "done", free: true });
           await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 1, p_cost: spent, p_free: kind === "free" }); await note(); c.close(); return;
         }
         const today = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeZone: "Europe/Paris" }).format(new Date());
-        const system = { role: "system", content: perso ? persoPrompt(today, perso, vuesDe(turns), turns.filter((x) => x.role === "user").length, setting("seduction")) : systemPrompt(today, setting("prompt"), setting("regles"), setting("fixe")) };
+        const system = { role: "system", content: perso ? persoPrompt(today, perso, vuesDe(turns), turns.filter((x) => x.role === "user").length, setting("seduction")) : systemPrompt(today, setting("prompt"), setting("regles"), setting("fixe")) + `\n\n${PAPIERS}${doc ? `\n${DOC_RULES}` : ""}` };
         // Écrit la réponse d'un modèle. « guard » : le début est retenu, et rien n'est montré si un relais est préférable.
         const answer = async (m: Model, guard: boolean) => {
           const s = { input: 0, output: 0, error: false }; const one = new AbortController(); const stop = () => one.abort();
@@ -91,7 +93,7 @@ Deno.serve(async (req) => {
             if (overcautious(held)) { relay = true; stop(); } else release();
           };
           try {
-            const res = await call({ model: MODELS[m].id, stream: true, stream_options: { include_usage: true }, max_completion_tokens: MODELS[m].max, messages: [system, ...messages] }, one.signal);
+            const res = await call({ model: MODELS[m].id, stream: true, stream_options: { include_usage: true }, max_completion_tokens: doc ? 16_000 : MODELS[m].max, messages: [system, ...messages] }, one.signal);
             if (!res.ok || !res.body) { await res.body?.cancel(); console.error("tmk venice", m, res.status); s.error = true; }
             else {
               const reader = res.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = "";

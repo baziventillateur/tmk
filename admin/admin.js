@@ -37,7 +37,7 @@ const srcName = (s) => { const [a, ...b] = s.split('-'); return NAMES[a] ? NAMES
 // Provenance : de l'arrivée au paiement, une ligne par lien.
 const fromBox = () => `<section><h2>D'où viennent les gens</h2><p class="note">Un lien par pub : écris un nom court, copie, colle dans ta pub.</p><div class="tool"><input id="srcN" maxlength="40" placeholder="snap-video1" aria-label="Nom du lien" autocapitalize="off"><button class="btn" id="srcC">Copier le lien</button></div>${from.length ? `<div class="src"><div class="h"><span>Lien</span><span>Arrivés</span><span>Essais</span><span>Inscrits</span><span>Payé</span></div>${(fromAll ? from : from.slice(0, 5)).map((s) => `<div><span>${esc(srcName(s.source))}</span><b>${s.arrives}</b><span>${s.essais}</span><span>${s.inscrits}</span><span>${euro(s.cents)}</span></div>`).join('')}</div>${from.length > 5 ? `<button class="more" id="srcAll">${fromAll ? 'Réduire' : `Tout voir (${from.length})`}</button>` : ''}` : '<p class="empty">Personne pour le moment.</p>'}</section>`;
 const hour = (d) => { const x = new Date(d), t = x.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); return x.toDateString() === new Date().toDateString() ? t : `${day(d)}, ${t}`; };
-const WHY = { danger: 'Bloquée : danger', sexe: 'Bloquée : porno', mineur: 'Bloquée : mineur', aide: 'Message d’aide' };
+const WHY = { danger: 'Bloquée : danger', sexe: 'Bloquée : porno', mineur: 'Bloquée : mineur', aide: 'Message d’aide', faux: 'Bloquée : faux document' };
 // Journal : une ligne par question, la réponse s'ouvre d'un appui. 8 lignes, puis « Tout voir ».
 function logRows() {
   const list = logAll ? log : log.slice(0, 8);
