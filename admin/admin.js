@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from '../config.js';
-import { charge, NIVEAUX, PROFILS, url, vuesDe } from '../seduction.js?v=1.29';
+import { charge, NIVEAUX, PROFILS, url, vuesDe } from '../seduction.js?v=1.30';
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY), $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const toast = (t) => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 3200); };
