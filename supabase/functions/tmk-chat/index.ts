@@ -1,6 +1,6 @@
 // Une question = un contrôle, puis une réponse en flux. Journal (question et réponse, sans compte) seulement si la page affiche l'avis aux visiteurs.
 import { BASE_PROMPT, cleanDoc, cleanTurns, cost, CRITERIA, DOC_RULES, FAUX, FIRST_WORDS, FIXED_PROMPT, FREE_DAY_CAP, judge, JUDGE_BASE, JUDGE_END, LOCK, LOCK_PROMPT, mask, MODELS, type Model, overcautious, PAPIERS, readLine, readVerdict, refusal, REFUSALS, RULES, sansBloc, strictest, systemPrompt, toMessages, type Verdict, withDoc } from "../_shared/core.ts";
-import { PERSOS, persoOf, creees, demandes, estMineur, persoPrompt, rappelCadeau, rappelFin, rappelLangue, rappelPhoto, resteDe, trieBalises, SEDUCTION, SEDUCTION_FIN, vuesDe } from "../_shared/persos.ts";
+import { PERSOS, persoOf, creees, dejaVues, demandes, estMineur, persoPrompt, rappelCadeau, rappelFin, rappelLangue, rappelPhoto, rappelVide, resteDe, trieBalises, SEDUCTION, SEDUCTION_FIN } from "../_shared/persos.ts";
 import { cors, db, ipHash, json, person } from "../_shared/http.ts";
 const API = "https://api.venice.ai/api/v1/chat/completions";
 
@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
   const giveBack = () => db.rpc("tmk_give_back", { p_user: user.id, p_kind: kind, p_ip, p_device });
 
   const headers = { "Content-Type": "application/json", Authorization: `Bearer ${key}` };
-  const voulue = perso ? demandes(turns) : null, vues = vuesDe(turns), creer = !!perso && !estMineur(turns) && setting("photos_jour") !== "0";
+  const voulue = perso ? demandes(turns) : null, vues = dejaVues(turns, body?.vues), creer = !!perso && !estMineur(turns) && setting("photos_jour") !== "0";
   // Questions qui restent après celle-ci : à l'approche de la fin, le personnage offre une photo ; à la dernière, il finit en beauté.
   let restent = -1;
   if (perso && !estMineur(turns)) {
@@ -44,7 +44,7 @@ Deno.serve(async (req) => {
   }
   const cadeau = !voulue?.la && restent === (kind === "paid" ? 3 : 1), combien = turns.filter((x) => x.role === "user").length;
   const reste = !perso || !voulue ? [] : cadeau ? resteDe(perso, vues, combien, 2) : resteDe(perso, vues, combien, voulue.n, ajouts ?? []), deja = perso && creer ? creees(perso, vues, ajouts ?? []) : [];
-  const avecNote = (l: typeof turns) => !perso ? l : voulue?.la ? rappelPhoto(l, perso, reste, creer) : cadeau ? rappelCadeau(l, perso, reste) : restent === 0 ? rappelFin(l) : l;
+  const avecNote = (l: typeof turns) => !perso ? l : voulue?.la ? (reste.length ? rappelPhoto(l, perso, reste, creer) : rappelVide(l, creer)) : cadeau ? rappelCadeau(l, perso, reste) : restent === 0 ? rappelFin(l) : l;
   const messages = toMessages(withDoc(turns, doc)), dits = perso ? toMessages(avecNote(rappelLangue(turns, perso))) : messages;
   const call = (payload: Record<string, unknown>, signal: AbortSignal) => fetch(API, { method: "POST", signal, headers, body: JSON.stringify({ ...payload, venice_parameters: { include_venice_system_prompt: false, strip_thinking_response: true, disable_thinking: true, enable_web_search: "off" } }) });
 

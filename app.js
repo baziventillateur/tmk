@@ -2,16 +2,17 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.34';
-import { avecPhotos, charge, etiquette, persoDe, profils, PROFILS, sansGestes, sansPhotos, inedite } from './seduction.js?v=1.34';
-import { changements, coupe, Docs, sansDoc } from './docs.js?v=1.34';
-import { Lire } from './lire.js?v=1.34';
-import { dictee } from './voix.js?v=1.34';
-import { Hist } from './historique.js?v=1.34';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.35';
+import { avecPhotos, charge, envoyees, etiquette, persoDe, profils, PROFILS, sansGestes, sansPhotos, inedite } from './seduction.js?v=1.35';
+import { changements, coupe, Docs, sansDoc } from './docs.js?v=1.35';
+import { Lire } from './lire.js?v=1.35';
+import { dictee } from './voix.js?v=1.35';
+import { Hist } from './historique.js?v=1.35';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js, voix.js et historique.js.
-const VERSION = '1.34';
+const VERSION = '1.35';
 const VERSIONS = [
+  ['1.35', '02/01/2027 00:45', 'Séduction : jamais deux fois la même photo dans une discussion'],
   ['1.34', '01/01/2027 23:10', 'Séduction : demande la photo que tu veux, elle est créée pour toi'],
   ['1.33', '01/01/2027 22:40', 'Séduction : deux photos de plus pour chaque fille, en robe de dentelle'],
   ['1.32', '01/01/2027 22:30', 'Séduction : une photo demandée est envoyée tout de suite'],
@@ -19,7 +20,6 @@ const VERSIONS = [
   ['1.30', '01/01/2027 19:25', 'Mode séduction : Yasmine arrive'],
   ['1.29', '01/01/2027 19:20', 'Écouter : une vraie voix. Discussions à renommer, avec la photo du personnage'],
   ['1.28', '01/01/2027 18:50', 'Petites améliorations'],
-  ['1.27', '01/01/2027 18:45', 'Séduction : photos corrigées'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -256,7 +256,7 @@ async function ask() {
   try {
     await Hist.relit(c.turns[c.turns.length - 1]).catch(() => {});
     const doc = persoDe(c) ? null : await Docs.pour(c); if (doc?.perdu && !c.sansDoc) { code = 'DOC'; throw 0; }
-    const r = await call('tmk-chat', { avis: 1, perso: persoDe(c) ?? undefined, doc: doc && !doc.perdu ? doc : undefined, turns: c.turns.map((t) => ({ role: t.role, text: t.role === 'assistant' && changements(t.text).length ? sansDoc(t.text) + '\n[document modifié et rendu]' : t.role === 'assistant' ? clair(c, t.text) : t.text, images: t.images })) }, { signal: ctl.signal });
+    const r = await call('tmk-chat', { avis: 1, perso: persoDe(c) ?? undefined, vues: persoDe(c) ? envoyees(c) : undefined, doc: doc && !doc.perdu ? doc : undefined, turns: c.turns.map((t) => ({ role: t.role, text: t.role === 'assistant' && changements(t.text).length ? sansDoc(t.text) + '\n[document modifié et rendu]' : t.role === 'assistant' ? clair(c, t.text) : t.text, images: t.images })) }, { signal: ctl.signal });
     if (!r.ok || !r.body) code = (await r.json().catch(() => null))?.error ?? 'BUSY';
     else {
       if (!persoDe(c)) say('Je prépare ma réponse…');

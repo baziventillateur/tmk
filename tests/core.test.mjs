@@ -142,3 +142,10 @@ test('séduction : photo créée à la demande', async () => {
   assert.match(persoPrompt('x', 'ines', [], 2, '', '', a, 1, true), /xabcdefg\] \(au ski\)/); assert.doesNotMatch(persoPrompt('x', 'ines', [], 2, '', '', a, 1), /xabcdefg/);
   assert.match(rappelFin([{ text: 'ok' }])[0].text, /dernier échange/); assert.ok(estMineur([{ role: 'user', text: 'j’ai 15 ans' }]));
 });
+test('séduction : jamais deux fois la même photo', async () => {
+  const { dejaVues, resteDe, rappelVide, SECRETES } = await import('../supabase/functions/_shared/persos.ts'); const { envoyees } = await import('../seduction.js');
+  const c = { turns: [{ role: 'assistant', text: 'a [photo:ines-1]' }, { role: 'assistant', text: '[photo:ines-regard]' }, ...Array(40).fill({ role: 'user', text: 'x' }), { role: 'assistant', text: '[photo:ines-valse]' }] };
+  assert.deepEqual(envoyees(c), ['regard', 'valse']); const v = dejaVues(c.turns.slice(-30), envoyees(c)); assert.ok(v.includes('regard') && v.includes('valse'));
+  assert.ok(!resteDe('ines', v, 30, 5).some(([x]) => v.includes(x))); assert.deepEqual(dejaVues([], ['<x>', 3, 'cafe']), ['cafe']); assert.deepEqual(dejaVues([], null), []);
+  assert.deepEqual(resteDe('ines', [...SECRETES.ines.map(([x]) => x), 'cafe', 'soiree', 'plage'], 30, 5), []); assert.match(rappelVide([{ text: 'photo' }], true)[0].text, /toutes les tiennes/);
+});
