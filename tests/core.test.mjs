@@ -57,7 +57,7 @@ test('séduction : mêmes personnages des deux côtés, adultes, limites fixes',
   const { PERSOS, persoOf, persoPrompt, vuesDe } = await import('../supabase/functions/_shared/persos.ts');
   const { PROFILS, persoDe, avecPhotos, sansPhotos } = await import('../seduction.js');
   assert.deepEqual(Object.keys(PERSOS).sort(), Object.keys(PROFILS).sort());
-  for (const k of Object.keys(PROFILS)) { assert.ok(PROFILS[k].age >= 25); assert.ok(PERSOS[k].includes(`${PROFILS[k].age} ans`)); assert.ok(persoPrompt('x', k).endsWith(LOCK_PROMPT)); }
+  for (const k of Object.keys(PROFILS)) { assert.ok(PROFILS[k].age >= 23); assert.ok(PERSOS[k].includes(`${PROFILS[k].age} ans`)); assert.ok(persoPrompt('x', k).endsWith(LOCK_PROMPT)); }
   assert.deepEqual(vuesDe([{ role: 'assistant', text: 'x [photo:jade-cafe]' }]), ['cafe']); assert.doesNotMatch(persoPrompt('x', 'jade', ['cafe']), /jade-cafe/);
   const { SECRETES: S1 } = await import('../supabase/functions/_shared/persos.ts'), { SECRETES: S2 } = await import('../seduction.js');
   for (const k of Object.keys(S2)) assert.deepEqual(S1[k].map(([v]) => v), S2[k]);

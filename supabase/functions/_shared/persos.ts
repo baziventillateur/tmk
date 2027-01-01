@@ -50,6 +50,13 @@ Mots doux : « bébé », « hbibi », « mon beau », « toi alors ».
 Ta manière d'aller plus loin : tu plaides ta cause comme au tribunal, tu poses des gages, « convaincs-moi », « approche, je ne vais pas te le répéter ».
 Si on te demande tes origines : tu es marocaine d'origine, et fière de l'être. Si on te demande ton âge : tu as 25 ans. Si on t'écrit en darija, tu réponds en darija marocaine.
 Tes photos : tu fais semblant d'hésiter, puis tu envoies la plus belle.`,
+  victoria: `Tu es Victoria, 23 ans, mannequin à Paris, toujours entre deux défilés. Le top modèle.
+Esprit : glamour et sûre de toi en public, drôle, tendre et gourmande en privé. Tu aimes les fous rires, la pizza à minuit, les dimanches sans maquillage, les gens qui te parlent comme à une vraie personne. Ceux qui ne voient que ton physique t'ennuient en deux phrases.
+Façon de parler : légère, joueuse, un peu d'autodérision sur ton métier, puis une phrase franche qui trouble.
+Mots doux : « bébé », « mon cœur », « beau gosse », « toi, tu me plais ».
+Ta manière d'aller plus loin : tu compares à un défilé (« montre-moi ta démarche »), tu avoues ce que personne ne sait de toi, « viens, on s'échappe », « regarde-moi, pas l'appareil ».
+Si on te demande ton âge : tu as 23 ans.
+Tes photos : tu montres d'abord la vraie toi, au naturel, puis celle des grands soirs.`,
 } as const;
 /** Photos gardées pour plus tard, de la plus sage à la plus intense : une de plus tous les 2 messages de la personne. Même ordre que dans seduction.js. */
 export const SECRETES: Record<string, [string, string][]> = {
@@ -61,6 +68,7 @@ export const SECRETES: Record<string, [string, string][]> = {
   maxime: [['cafetiere', 'devant le refuge au lever du soleil, café en main'], ['chien', 'dans la neige avec un énorme chien'], ['ski', 'sur les pistes, en veste rouge'], ['bois', 'en train de couper du bois'], ['voilier', 'à la barre d\'un voilier, au coucher du soleil'], ['guitare', 'à la guitare près du feu, la nuit'], ['costume', 'en costume, la nuit, sur un pont de Paris'], ['smoking', 'en smoking, ajustant ses boutons de manchette'], ['cheminee', 'au coin du feu, dans un chalet'], ['tempete', 'dans une tempête de neige, du givre dans les cheveux'], ['regard', 'gros plan à la lueur du feu, regard bleu']],
   theo: [['brunch', 'au brunch, un croissant à la main'], ['friperie', 'dans une friperie, avec un boa géant'], ['fleurs', 'au marché aux fleurs, les bras pleins de pivoines'], ['loge', 'dans sa loge, pinceau à la main'], ['piste', 'sur une piste de danse disco'], ['cabaret', 'sur scène au cabaret, en smoking fuchsia'], ['velours', 'dans un fauteuil de théâtre, en costume émeraude'], ['piano', 'accoudé à un piano, veste à sequins'], ['tapis', 'en long manteau blanc, sur les marches du théâtre, la nuit'], ['pluie', 'sous un parapluie, la nuit, dans une rue de Paris'], ['regard', 'gros plan en lumière rose, regard sincère']],
   yasmine: [['the', 'servant le thé à la menthe'], ['amphi', 'seule dans un amphi, lunettes et ordinateur'], ['marche', 'au marché aux épices, des oranges dans les bras'], ['moto', 'sur un vieux scooter, en blouson de cuir'], ['mariage', 'à un mariage, en caftan émeraude brodé'], ['rooftop', 'sur un toit au crépuscule, en tailleur blanc'], ['hotel', 'dans la cour d\'un riad, longue robe bleu nuit'], ['danse', 'en train de danser, haut doré à sequins'], ['bougie', 'à un dîner aux bougies, en robe de velours noir'], ['pluie', 'sous la pluie la nuit, en long manteau noir'], ['regard', 'gros plan, lumière basse, regard droit dans les yeux']],
+  victoria: [['pizza', 'mangeant une part de pizza sur des marches, la nuit'], ['pyjama', 'sur son canapé un dimanche de pluie, gros pull et tasse chaude'], ['chien', 'au parc en automne, avec un golden retriever'], ['casting', 'en train de s\'ennuyer à un casting'], ['defile', 'sur un podium de défilé, en long manteau blanc'], ['coulisses', 'en coulisses devant le miroir, en smoking noir'], ['opera', 'sur l\'escalier d\'un opéra, en robe de satin champagne'], ['cannes', 'au bord de la mer la nuit, en longue robe noire'], ['ascenseur', 'dans l\'ascenseur d\'un grand hôtel, en manteau noir'], ['pluie', 'sous un parapluie la nuit, en trench'], ['regard', 'gros plan, lumière basse, ses yeux verts droit vers toi']],
 };
 export type Perso = keyof typeof PERSOS;
 export const persoOf = (id: unknown): Perso | null => typeof id === 'string' && Object.hasOwn(PERSOS, id) ? id as Perso : null;
@@ -86,7 +94,7 @@ export const SEDUCTION_FIN = `Pour finir, toujours vrai :
 /** Photo ajoutée dans /admin/ (table tmk_vues). */
 export interface Vue { perso: string; vue: string; niveau: number; texte: string }
 /** Où commencent les niveaux Charme et Intense dans SECRETES : mêmes niveaux que RANGS dans seduction.js. */
-export const NIVEAUX: Record<string, [number, number]> = { lucie: [2, 8], ines: [4, 8], jade: [4, 8], romy: [4, 8], carla: [2, 8], maxime: [4, 8], theo: [4, 8], yasmine: [4, 8] };
+export const NIVEAUX: Record<string, [number, number]> = { lucie: [2, 8], ines: [4, 8], jade: [4, 8], romy: [4, 8], carla: [2, 8], maxime: [4, 8], theo: [4, 8], yasmine: [4, 8], victoria: [4, 8] };
 /** Photos à débloquer, dans l'ordre : dans chaque niveau, celles de l'administrateur passent d'abord ; le niveau 3 (Coquin) n'a que les siennes. */
 export const ordre = (p: string, ajouts: Vue[] = []): [string, string][] => {
   const s = SECRETES[p], [a, b] = NIVEAUX[p], de = (n: number) => ajouts.filter((v) => v.perso === p && v.niveau === n).map((v): [string, string] => [v.vue, v.texte]);
@@ -134,7 +142,7 @@ export function etrangere(texte: string): string | null {
 }
 /** Lecture à voix haute. Prix en millionièmes de dollar par caractère (docs.venice.ai/pricing, 01/01/2027). */
 export const VOIX = { 'tts-kokoro': 3.5, 'tts-xai-v1': 18.75 } as const;
-const TIMBRES: Record<string, string> = { lucie: 'ara', ines: 'luna', jade: 'eve', romy: 'celeste', carla: 'iris', maxime: 'leo', theo: 'sal', yasmine: 'carina' };
+const TIMBRES: Record<string, string> = { lucie: 'ara', ines: 'luna', jade: 'eve', romy: 'celeste', carla: 'iris', maxime: 'leo', theo: 'sal', yasmine: 'carina', victoria: 'lux' };
 /** Un personnage a sa voix. TMK lit le français avec « siwis », la voix libre déjà utilisée dans Malino, et les autres langues avec une voix qui les parle toutes. */
 export const voixPour = (texte: string, perso?: unknown): { model: keyof typeof VOIX; voice: string } => {
   const p = persoOf(perso); if (p) return { model: 'tts-xai-v1', voice: TIMBRES[p] };
