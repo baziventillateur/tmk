@@ -2,13 +2,14 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.18';
-import { dictee } from './voix.js?v=1.18';
-import { Hist } from './historique.js?v=1.18';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.19';
+import { dictee } from './voix.js?v=1.19';
+import { Hist } from './historique.js?v=1.19';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js, voix.js et historique.js.
-const VERSION = '1.18';
+const VERSION = '1.19';
 const VERSIONS = [
+  ['1.19', '01/01/2027 16:10', 'Bas de page allégé'],
   ['1.18', '01/01/2027', 'Arrivée directe sur le tchat, avec des questions prêtes à envoyer'],
   ['1.17', '31/12/2026 20:50', 'Petites améliorations'],
   ['1.16', '31/12/2026 20:25', 'Le nombre de questions gratuites est affiché dès l’arrivée'],
@@ -16,7 +17,6 @@ const VERSIONS = [
   ['1.14', '31/12/2026 19:35', 'Dictée en direct : tes mots s’affichent pendant que tu parles, avec l’onde de ta voix, puis ils sont corrigés'],
   ['1.13', '31/12/2026 18:48', 'TMK s’installe comme une appli, avec notifications et présentation. L’équipe peut relire les échanges, sans ton nom'],
   ['1.12', '31/12/2026 18:33', 'Conditions de vente et mentions légales complétées'],
-  ['1.11', '31/12/2026 18:10', 'Petites améliorations d’affichage'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
