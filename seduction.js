@@ -1,7 +1,7 @@
 // Mode Séduction : sept personnages inventés, tous adultes. Le caractère est écrit côté serveur (PERSOS dans persos.ts), les photos sont prêtes d'avance.
 const BASE = 'https://noqtcanisopyayehyjax.supabase.co/storage/v1/object/public/tmk-profils/';
 const VUES = { 1: 0, cafe: 0, plage: 0, soiree: 1 };
-export const NIVEAUX = ['🙂 Complice', '😏 Charme', '🔥 Intense'];
+export const NIVEAUX = ['🙂 Complice', '😏 Charme', '🔥 Intense', '🌶️ Coquin']; // le dernier ne contient que des photos ajoutées dans /admin/
 /** Photos gardées pour plus tard, par niveau : envoyées au fil de la discussion, dans cet ordre (même ordre que SECRETES dans persos.ts). */
 export const RANGS = {
   lucie: ['cuisine marche', 'ascenseur jazz bureau bar opera tango', 'taxi orage regard'],
@@ -26,8 +26,8 @@ export const PROFILS = {
 let ajouts = [];
 export const charge = async (sb) => { const { data } = await sb.from('tmk_vues').select('perso, vue, niveau, texte').order('created_at', { ascending: false }); return ajouts = data ?? ajouts; };
 /** Toutes les photos d'un profil : [nom, niveau], de la plus sage à la plus intense. */
-export const vuesDe = (k) => [0, 1, 2].flatMap((n) => [...Object.keys(VUES).filter((v) => VUES[v] === n), ...ajouts.filter((a) => a.perso === k && a.niveau === n).map((a) => a.vue), ...RANGS[k][n].split(' ')].map((v) => [v, n]));
-export const url = (p, v) => `${BASE}${p}-${v}?v=2`, mini = (p) => `profils/${p}.webp`;
+export const vuesDe = (k) => NIVEAUX.map((_, n) => n).flatMap((n) => [...Object.keys(VUES).filter((v) => VUES[v] === n), ...ajouts.filter((a) => a.perso === k && a.niveau === n).map((a) => a.vue), ...(RANGS[k][n]?.split(' ') ?? [])].map((v) => [v, n]));
+export const url = (p, v) => `${BASE}${p}-${v}?v=3`, mini = (p) => `profils/${p}.webp`;
 const TAG = /\[photo:([a-z]+)-([a-z1]+)\]/g;
 /** Personnage d'une discussion : reconnu à son premier message, qui suit l'historique synchronisé. */
 export const persoDe = (c) => { const t = c?.turns?.[0], m = t?.role === 'assistant' && /^\[photo:([a-z]+)-1\]/.exec(t.text); return m && PROFILS[m[1]] ? m[1] : null; };
@@ -50,13 +50,13 @@ export function fiche(k, { open, parler, discussions }) {
   // Nettes : les deux premières, puis celles qu'elle a déjà envoyées dans une discussion.
   const l0 = vuesDe(k), vues = l0.map(([v]) => v), niveau = (v) => l0.find((x) => x[0] === v)[1], recues = new Set(discussions().filter((c) => persoDe(c) === k).flatMap((c) => c.turns).flatMap((t) => t.role === 'assistant' ? [...t.text.matchAll(TAG)].map((m) => m[2]) : []));
   const p = PROFILS[k], l = Object.keys(PROFILS), autre = l[(l.indexOf(k) + 1) % l.length];
-  open(`<button class="ic x" data-close aria-label="Fermer">✕</button><div class="niv">${NIVEAUX.map((n, i) => `<button data-niv="${i}"${i ? '' : ' class="on"'}>${n}</button>`).join('')}</div><div class="gal">${vues.map((v, i) => { const n = niveau(v), un = i === vues.findIndex((x) => niveau(x) === n) ? ` data-n="${n}"` : '', net = i < 2 || recues.has(v), im = `<img src="${url(k, v)}" alt="${net ? `Photo de ${p.nom}` : ''}" width="224" height="300" ${i > 1 ? 'loading="lazy"' : ''}${net ? un : ''}>`; return net ? im : `<button class="flou" data-flou${un}>${im}<span>🔒<b>Parle-lui pour la voir</b></span></button>`; }).join('')}</div>
+  open(`<button class="ic x" data-close aria-label="Fermer">✕</button><div class="niv">${NIVEAUX.map((n, i) => vues.some((v) => niveau(v) === i) ? `<button data-niv="${i}"${i ? '' : ' class="on"'}>${n}</button>` : '').join('')}</div><div class="gal">${vues.map((v, i) => { const n = niveau(v), un = i === vues.findIndex((x) => niveau(x) === n) ? ` data-n="${n}"` : '', net = i < 2 || recues.has(v), im = `<img src="${url(k, v)}" alt="${net ? `Photo de ${p.nom}` : ''}" width="224" height="300" ${i > 1 ? 'loading="lazy"' : ''}${net ? un : ''}>`; return net ? im : `<button class="flou" data-flou${un}>${im}<span>🔒<b>Parle-lui pour la voir</b></span></button>`; }).join('')}</div>
     <h2>${p.nom}, ${p.age} ans <span class="sty">${p.emoji} ${p.style}</span></h2><p class="met">${p.metier}</p><p class="mot">« ${p.mot} »</p>
     <ul class="crit">${p.aime.map((a) => `<li>💚 ${a}</li>`).join('')}<li>🚫 ${p.fuit}</li></ul>
     <button class="go" id="parler">Parler à ${p.nom}</button><div class="suite"><button class="alt" id="tous">Tous les profils</button><button class="alt" id="autre">${PROFILS[autre].nom} ›</button></div><p class="tiny">Personnage inventé, joué par une IA. Photos créées par IA.</p>`, 'fiche');
   document.getElementById('dlg').scrollTop = 0;
   const gal = document.querySelector('#dlg .gal'), bs = [...document.querySelectorAll('#dlg [data-niv]')], ou = (i) => gal.querySelector(`[data-n="${i}"]`).offsetLeft - gal.firstElementChild.offsetLeft;
-  bs.forEach((b, i) => { b.onclick = () => gal.scrollTo({ left: ou(i), behavior: 'smooth' }); }); gal.onscroll = () => { const a = [2, 1, 0].find((i) => gal.scrollLeft >= ou(i) - 20) ?? 0; bs.forEach((b, i) => b.classList.toggle('on', i === a)); };
+  bs.forEach((b) => { b.onclick = () => gal.scrollTo({ left: ou(b.dataset.niv), behavior: 'smooth' }); }); gal.onscroll = () => { const a = bs.findLast((b) => gal.scrollLeft >= ou(b.dataset.niv) - 20) ?? bs[0]; bs.forEach((b) => b.classList.toggle('on', b === a)); };
   document.getElementById('tous').onclick = () => profils({ open, parler, discussions });
   document.getElementById('parler').onclick = () => parler(k); document.getElementById('autre').onclick = () => fiche(autre, { open, parler, discussions });
   document.querySelectorAll('[data-flou]').forEach((b) => { b.onclick = () => parler(k); });

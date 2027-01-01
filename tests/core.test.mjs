@@ -95,5 +95,6 @@ test('séduction : textes et photos du panneau', async () => {
   for (const k of Object.keys(RANGS)) { const n = RANGS[k].map((l) => l.split(' ').length); assert.deepEqual(NIVEAUX[k], [n[0], n[0] + n[1]]); assert.deepEqual(ordre(k), SECRETES[k]); }
   const a = [{ perso: 'jade', vue: 'xabcdefg', niveau: 0, texte: 'en robe verte' }];
   assert.match(persoPrompt('x', 'jade', [], 2, '', '', a), /jade-xabcdefg\] \(en robe verte\)/); assert.doesNotMatch(persoPrompt('x', 'lucie', [], 2, '', '', a), /xabcdefg/);
+  assert.equal(ordre('jade', [{ perso: 'jade', vue: 'xaaaaaaa', niveau: 3, texte: 'abc' }]).at(-1)[0], 'xaaaaaaa');
   const p = persoPrompt('x', 'jade', [], 1, 'MON TEXTE', 'MA PHRASE'); assert.ok(!p.includes(SEDUCTION)); assert.ok(p.indexOf('MON TEXTE') < p.indexOf('MA PHRASE') && p.indexOf('MA PHRASE') < p.indexOf(SEDUCTION_FIN)); assert.ok(persoPrompt('x', 'jade').includes(SEDUCTION));
 });

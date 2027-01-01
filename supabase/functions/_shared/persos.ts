@@ -78,10 +78,10 @@ export const SEDUCTION_FIN = `Pour finir, toujours vrai :
 export interface Vue { perso: string; vue: string; niveau: number; texte: string }
 /** Où commencent les niveaux Charme et Intense dans SECRETES : mêmes niveaux que RANGS dans seduction.js. */
 export const NIVEAUX: Record<string, [number, number]> = { lucie: [2, 8], ines: [4, 8], jade: [4, 8], romy: [4, 8], carla: [2, 8], maxime: [4, 8], theo: [4, 8] };
-/** Photos à débloquer, dans l'ordre : dans chaque niveau, celles de l'administrateur passent d'abord. */
+/** Photos à débloquer, dans l'ordre : dans chaque niveau, celles de l'administrateur passent d'abord ; le niveau 3 (Coquin) n'a que les siennes. */
 export const ordre = (p: string, ajouts: Vue[] = []): [string, string][] => {
   const s = SECRETES[p], [a, b] = NIVEAUX[p], de = (n: number) => ajouts.filter((v) => v.perso === p && v.niveau === n).map((v): [string, string] => [v.vue, v.texte]);
-  return [...de(0), ...s.slice(0, a), ...de(1), ...s.slice(a, b), ...de(2), ...s.slice(b)];
+  return [...de(0), ...s.slice(0, a), ...de(1), ...s.slice(a, b), ...de(2), ...s.slice(b), ...de(3)];
 };
 /** « vues » : photos déjà envoyées. « general » et « ajout » : textes du panneau. */
 export const persoPrompt = (today: string, p: Perso, vues: string[] = [], messages = 1, general?: string, ajout?: string, ajouts: Vue[] = []) => {
