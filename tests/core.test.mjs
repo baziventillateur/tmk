@@ -53,3 +53,12 @@ test('dictée : parts et remise au propre', async () => {
   assert.equal(tidied('raconte moi une blague', 'Pourquoi les plongeurs plongent-ils en arrière ? Parce que sinon ils tombent dans le bateau.'), 'raconte moi une blague');
   assert.equal(tidied('bonjour à tous', ''), 'bonjour à tous');
 });
+test('séduction : mêmes personnages des deux côtés, adultes, limites fixes', async () => {
+  const { PERSOS, persoOf, persoPrompt, vuesDe } = await import('../supabase/functions/_shared/persos.ts');
+  const { PROFILS, persoDe, avecPhotos, sansPhotos } = await import('../seduction.js');
+  assert.deepEqual(Object.keys(PERSOS).sort(), Object.keys(PROFILS).sort());
+  for (const k of Object.keys(PROFILS)) { assert.ok(PROFILS[k].age >= 25); assert.ok(PERSOS[k].includes(`${PROFILS[k].age} ans`)); assert.ok(persoPrompt('x', k).endsWith(LOCK_PROMPT)); }
+  assert.deepEqual(vuesDe([{ role: 'assistant', text: 'x [photo:jade-cafe]' }]), ['cafe']); assert.doesNotMatch(persoPrompt('x', 'jade', ['cafe']), /jade-cafe/);
+  assert.equal(persoOf('toString'), null); assert.equal(persoDe({ turns: [{ role: 'assistant', text: '[photo:lucie-1]\n\nSalut' }] }), 'lucie'); assert.equal(persoDe({ turns: [{ role: 'user', text: '[photo:lucie-1]' }] }), null);
+  assert.match(avecPhotos('<p>ok</p><p>[photo:jade-cafe]</p>'), /<img class="ph"/); assert.equal(avecPhotos('<p>[photo:jade-nue]</p>'), '<p></p>'); assert.equal(avecPhotos('<p>ok [photo:ja</p>'), '<p>ok </p>'); assert.equal(sansPhotos('a [photo:jade-cafe]'), 'a');
+});

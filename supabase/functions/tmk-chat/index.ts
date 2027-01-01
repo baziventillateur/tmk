@@ -1,5 +1,6 @@
 // Une question = un contrôle, puis une réponse en flux. Journal (question et réponse, sans compte) seulement si la page affiche l'avis aux visiteurs.
 import { BASE_PROMPT, cleanTurns, cost, CRITERIA, FIRST_WORDS, FIXED_PROMPT, FREE_DAY_CAP, judge, JUDGE_BASE, JUDGE_END, LOCK, LOCK_PROMPT, mask, MODELS, type Model, overcautious, readLine, readVerdict, refusal, REFUSALS, RULES, strictest, systemPrompt, toMessages, type Verdict } from "../_shared/core.ts";
+import { persoOf, persoPrompt, vuesDe } from "../_shared/persos.ts";
 import { cors, db, ipHash, json, person } from "../_shared/http.ts";
 const API = "https://api.venice.ai/api/v1/chat/completions";
 
@@ -21,7 +22,7 @@ Deno.serve(async (req) => {
   }
   const key = Deno.env.get("VENICE_API_KEY");
   if (!key) return json({ error: "NOT_READY" }, 503);
-  const turns = cleanTurns(body?.turns);
+  const turns = cleanTurns(body?.turns), perso = persoOf(body?.perso);
   if (!turns.length) return json({ error: "EMPTY" }, 400);
   const [{ data: account }, { data: settings }] = await Promise.all([db.from("tmk_accounts").select("adult_at").eq("user_id", user.id).maybeSingle(), db.from("tmk_settings").select("key, value")]);
   const setting = (k: string) => settings?.find((s) => s.key === k)?.value as string | undefined;
@@ -74,7 +75,7 @@ Deno.serve(async (req) => {
           await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 1, p_cost: spent, p_free: kind === "free" }); await note(); c.close(); return;
         }
         const today = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeZone: "Europe/Paris" }).format(new Date());
-        const system = { role: "system", content: systemPrompt(today, setting("prompt"), setting("regles"), setting("fixe")) };
+        const system = { role: "system", content: perso ? persoPrompt(today, perso, vuesDe(turns)) : systemPrompt(today, setting("prompt"), setting("regles"), setting("fixe")) };
         // Écrit la réponse d'un modèle. « guard » : le début est retenu, et rien n'est montré si un relais est préférable.
         const answer = async (m: Model, guard: boolean) => {
           const s = { input: 0, output: 0, error: false }; const one = new AbortController(); const stop = () => one.abort();

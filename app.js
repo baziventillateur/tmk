@@ -2,13 +2,15 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.19';
-import { dictee } from './voix.js?v=1.19';
-import { Hist } from './historique.js?v=1.19';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.20';
+import { avecPhotos, bande, fiche, persoDe, PROFILS, sansPhotos } from './seduction.js?v=1.20';
+import { dictee } from './voix.js?v=1.20';
+import { Hist } from './historique.js?v=1.20';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js, voix.js et historique.js.
-const VERSION = '1.19';
+const VERSION = '1.20';
 const VERSIONS = [
+  ['1.20', '01/01/2027 16:40', 'Mode Séduction : cinq profils à qui parler, qui t’envoient leurs photos'],
   ['1.19', '01/01/2027 16:10', 'Bas de page allégé'],
   ['1.18', '01/01/2027', 'Arrivée directe sur le tchat, avec des questions prêtes à envoyer'],
   ['1.17', '31/12/2026 20:50', 'Petites améliorations'],
@@ -16,7 +18,6 @@ const VERSIONS = [
   ['1.15', '31/12/2026 20:05', 'Tes discussions et tes photos te suivent sur tous tes appareils quand tu es connecté'],
   ['1.14', '31/12/2026 19:35', 'Dictée en direct : tes mots s’affichent pendant que tu parles, avec l’onde de ta voix, puis ils sont corrigés'],
   ['1.13', '31/12/2026 18:48', 'TMK s’installe comme une appli, avec notifications et présentation. L’équipe peut relire les échanges, sans ton nom'],
-  ['1.12', '31/12/2026 18:33', 'Conditions de vente et mentions légales complétées'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -45,7 +46,7 @@ async function origine() { const o = store.get('source', null); if (!o || !user 
 // Venu d'une pub ou d'un mail : pas de présentation, le tchat tout de suite et des questions qui partent en un appui (les 18 ans sont demandés à l'envoi).
 const DIRECT = !!store.get('source', null) && !seen() && !chats.length;
 const PRETES = ['🔥 Clashe mon pote toujours en retard', '💔 Pourquoi mon ex revient toujours ?', '😶 Dis-moi une vérité que personne n’ose dire', '💸 Riche avant 30 ans : possible ou du vent ?'];
-const accueilDirect = () => `<div class="hello"><div class="hero"><h2>Demande-lui ce que les autres IA esquivent.</h2><p>Touche une question, ou écris la tienne.</p></div><div class="ideas">${PRETES.map((q) => `<button data-prete="${esc(q.replace(/^\S+ /, ''))}">${q}</button>`).join('')}</div></div>`;
+const accueilDirect = () => `<div class="hello"><div class="hero"><h2>Demande-lui ce que les autres IA esquivent.</h2><p>Touche une question, ou écris la tienne.</p></div>${bande()}<div class="ideas">${PRETES.map((q) => `<button data-prete="${esc(q.replace(/^\S+ /, ''))}">${q}</button>`).join('')}</div></div>`;
 
 // ── Affichage ──
 function paintSide() {
@@ -60,13 +61,13 @@ function paintSide() {
 const toolsHtml = (t, i, last) => `<button data-copy="${i}">Copier</button><button data-say="${i}">Écouter</button>${last ? '<button data-again>Refaire</button>' : ''}${t.cut ? '<span>Réponse coupée</span>' : ''}`;
 function turnHtml(t, i, last) {
   if (t.role === 'user') return `<div class="u">${(t.images ?? []).map((s) => `<img src="${esc(s)}" alt="Photo envoyée">`).join('')}${!t.images && t.pics?.length ? t.pics.map((p) => `<img data-pic="${esc(p)}" alt="Photo envoyée">`).join('') : !t.images && t.photos ? `<small>📷 ${+t.photos} photo${t.photos > 1 ? 's' : ''}</small>` : ''}${t.text ? `<div class="b">${esc(t.text)}</div>` : ''}</div>`;
-  return `<div><div class="a">${md(t.text)}</div><div class="tools">${toolsHtml(t, i, last)}</div></div>`;
+  return `<div><div class="a">${avecPhotos(md(t.text))}</div><div class="tools">${toolsHtml(t, i, last)}</div></div>`;
 }
 function paint() {
-  paintSide(); const c = chat();
-  $('feed').innerHTML = !c?.turns.length ? DIRECT && !chats.length ? accueilDirect() : `<div class="hello"><div class="hero"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale. À la voix ou avec une photo.</p></div><div class="ideas">${[['🔥 Clashe mon pote toujours en retard', 'Clashe mon pote qui arrive toujours en retard, en deux phrases'], ['💡 Démolis mon idée de business', 'Je vais te donner mon idée de business. Dis-moi franchement ce qui ne va pas. Mon idée : '], ['💔 Je reste ou je pars ?', 'Aide-moi à décider si je dois quitter la personne avec qui je suis, et prends position. Voici la situation : ']].map(([c, t]) => `<button data-idea="${esc(t)}">${c}</button>`).join('')}</div></div>`
-    : c.turns.map((t, i) => turnHtml(t, i, i === c.turns.length - 1)).join('');
-  $('feed').scrollTop = $('feed').scrollHeight; Hist.montre($('feed'));
+  paintSide(); const c = chat(), pk = persoDe(c); $('text').placeholder = pk ? `Écris à ${PROFILS[pk].nom}…` : 'Demande ce que tu veux…';
+  $('feed').innerHTML = !c?.turns.length ? DIRECT && !chats.length ? accueilDirect() : `<div class="hello"><div class="hero"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale. À la voix ou avec une photo.</p></div><div class="ideas">${[['🔥 Clashe mon pote toujours en retard', 'Clashe mon pote qui arrive toujours en retard, en deux phrases'], ['💡 Démolis mon idée de business', 'Je vais te donner mon idée de business. Dis-moi franchement ce qui ne va pas. Mon idée : '], ['💔 Je reste ou je pars ?', 'Aide-moi à décider si je dois quitter la personne avec qui je suis, et prends position. Voici la situation : ']].map(([c, t]) => `<button data-idea="${esc(t)}">${c}</button>`).join('')}</div>${bande()}</div>`
+    : c.turns.map((t, i) => turnHtml(t, i, i && i === c.turns.length - 1)).join('');
+  $('feed').scrollTop = c?.turns.length ? $('feed').scrollHeight : 0; Hist.montre($('feed'));
 }
 const problem = (text, label, act) => { const d = document.createElement('div'); d.className = 'err'; d.setAttribute('role', 'alert'); d.textContent = text + ' '; if (label) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { d.remove(); act(); }; d.append(b); } $('feed').append(d); $('feed').scrollTop = $('feed').scrollHeight; };
 
@@ -170,6 +171,14 @@ async function me() {
   };
 }
 
+// ── Séduction ──
+function parler(k) {
+  if (!account.adult_at) { waiting = () => parler(k); return askAdult(); }
+  const p = PROFILS[k], c = { id: crypto.randomUUID(), title: `${p.emoji} ${p.nom}`, turns: [{ role: 'assistant', text: `[photo:${k}-1]\n\n${p.salut}` }] };
+  if (busy) busy.abort(); dlg.close(); chats.unshift(c); Hist.touche(c); go(c.id);
+  if (matchMedia('(hover:hover)').matches) $('text').focus(); // téléphone : le clavier cacherait la photo
+}
+
 // ── Question ──
 const ARROW = '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>', STOP = '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" fill="currentColor"/></svg>';
 const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -198,11 +207,11 @@ async function ask() {
   let text = '', code = '', cut = false, net = false; const on = () => id === c.id;
   // Attente : on ne dit que ce qui se passe vraiment.
   const say = (t) => { const s = row.querySelector('.wait>span'); if (s && s.textContent !== t) { s.textContent = t; s.className = ''; void s.offsetWidth; s.className = 'say'; } };
-  const photo = c.turns[c.turns.length - 1].photos || c.turns[c.turns.length - 1].images?.length; const timers = [[800, photo ? 'Je regarde ta photo…' : 'Je lis ta question…'], [8000, 'C’est plus long que d’habitude…'], [20000, 'Toujours en cours. Tu peux arrêter.']].map(([ms, t]) => setTimeout(() => say(t), ms));
+  const photo = c.turns[c.turns.length - 1].photos || c.turns[c.turns.length - 1].images?.length; const timers = [[800, persoDe(c) ? `${PROFILS[persoDe(c)].nom} écrit…` : photo ? 'Je regarde ta photo…' : 'Je lis ta question…'], [8000, 'C’est plus long que d’habitude…'], [20000, 'Toujours en cours. Tu peux arrêter.']].map(([ms, t]) => setTimeout(() => say(t), ms));
 
   // Affichage, séparé du réseau : mot par mot, plus vite s'il y a du retard.
   const born = []; let shown = 0, acc = 0, prev = performance.now(), changed = 0, lag = 0;
-  const draw = (t, now) => { el.innerHTML = md(t); if (!calm()) fade(el, born, now); };
+  const draw = (t, now) => { el.innerHTML = avecPhotos(md(t)); if (!calm()) fade(el, born, now); };
   const display = new Promise((done) => {
     const tick = () => {
       const now = performance.now(), dt = Math.min(.1, (now - prev) / 1000), list = words(), max = net ? list.length : Math.max(0, list.length - 1), before = shown; prev = now;
@@ -218,10 +227,10 @@ async function ask() {
   });
   try {
     await Hist.relit(c.turns[c.turns.length - 1]).catch(() => {});
-    const r = await call('tmk-chat', { avis: 1, turns: c.turns.map((t) => ({ role: t.role, text: t.text, images: t.images })) }, { signal: ctl.signal });
+    const r = await call('tmk-chat', { avis: 1, perso: persoDe(c) ?? undefined, turns: c.turns.map((t) => ({ role: t.role, text: t.text, images: t.images })) }, { signal: ctl.signal });
     if (!r.ok || !r.body) code = (await r.json().catch(() => null))?.error ?? 'BUSY';
     else {
-      say('Je prépare ma réponse…');
+      if (!persoDe(c)) say('Je prépare ma réponse…');
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
       for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); const p = buf.split('\n\n'); buf = p.pop(); for (const x of p) { let e; try { e = JSON.parse(x.slice(6)); } catch { continue; } if (e.t === 'text') text += e.v; else if (e.t === 'error') code = e.code; else if (e.t === 'done') cut = !!e.cut; } }
     }
@@ -236,7 +245,7 @@ async function ask() {
   }
   await refresh().catch(() => {});
   if (!on()) return;
-  if (!code && text) Install.nudge();
+  if (!code && text && !persoDe(c)) Install.nudge();
   if (!code) { if (!text && ctl.signal.aborted) problem('Réponse arrêtée.', 'Réessayer', ask); return; }
   if (code === 'LOGIN' || code === 'PAY') { problem(code === 'LOGIN' ? (freeAfter ? 'Connecte-toi pour tes questions gratuites suivantes.' : FREE ? 'Tes questions gratuites sont utilisées.' : 'Connecte-toi pour continuer.') : 'Tu n’as plus de question.', code === 'LOGIN' ? 'Me connecter' : 'Choisir mon offre', pay); pay(); }
   else if (code === 'ADULT') { waiting = ask; askAdult(); }
@@ -328,10 +337,11 @@ const go = (next) => { busy?.abort(); speechSynthesis?.cancel(); id = next; side
 $('newChat').onclick = () => { go(null); $('text').focus(); };
 $('list').onclick = (e) => { const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]'); if (o) go(o.dataset.open); if (d && confirm('Supprimer cette discussion ?')) { const parti = chats.find((c) => c.id === d.dataset.del); if (busy && id === d.dataset.del) busy.abort(); chats = chats.filter((c) => c !== parti); save(); if (parti) Hist.supprime(parti); if (id === d.dataset.del) go(null); else paintSide(); } };
 $('feed').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const c = chat();
+  if (b.dataset.profil) return fiche(b.dataset.profil, { open, parler });
   if (b.dataset.prete) { $('text').value = b.dataset.prete; grow(); return send(); }
   if (b.dataset.idea) { $('text').value = b.dataset.idea; grow(); $('text').focus(); }
-  if (b.dataset.copy) navigator.clipboard.writeText(c.turns[b.dataset.copy].text).then(() => toast('Copié'), () => toast('Copie refusée'));
-  if (b.dataset.say) { if (speechSynthesis.speaking) return speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(c.turns[b.dataset.say].text.replace(/[*_#`>|]/g, '')); u.lang = 'fr-FR'; speechSynthesis.speak(u); }
+  if (b.dataset.copy) navigator.clipboard.writeText(sansPhotos(c.turns[b.dataset.copy].text)).then(() => toast('Copié'), () => toast('Copie refusée'));
+  if (b.dataset.say) { if (speechSynthesis.speaking) return speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(sansPhotos(c.turns[b.dataset.say].text).replace(/[*_#`>|]/g, '')); u.lang = 'fr-FR'; speechSynthesis.speak(u); }
   if ('again' in b.dataset && !busy) { if (!remaining()) return pay(); c.turns.pop(); Hist.touche(c); paint(); ask(); } };
 $('send').onclick = send; $('mic').onclick = () => voice(); $('micX').onclick = annule; $('me').onclick = me; $('left').onclick = () => (remaining() ? me() : pay());
 $('photo').onclick = () => $('pick').click(); $('pick').onchange = (e) => { addPhotos(e.target.files); e.target.value = ''; };
