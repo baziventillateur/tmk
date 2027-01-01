@@ -2,13 +2,14 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.17';
-import { dictee } from './voix.js?v=1.17';
-import { Hist } from './historique.js?v=1.17';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.18';
+import { dictee } from './voix.js?v=1.18';
+import { Hist } from './historique.js?v=1.18';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js, voix.js et historique.js.
-const VERSION = '1.17';
+const VERSION = '1.18';
 const VERSIONS = [
+  ['1.18', '01/01/2027', 'Arrivée directe sur le tchat, avec des questions prêtes à envoyer'],
   ['1.17', '31/12/2026 20:50', 'Petites améliorations'],
   ['1.16', '31/12/2026 20:25', 'Le nombre de questions gratuites est affiché dès l’arrivée'],
   ['1.15', '31/12/2026 20:05', 'Tes discussions et tes photos te suivent sur tous tes appareils quand tu es connecté'],
@@ -16,7 +17,6 @@ const VERSIONS = [
   ['1.13', '31/12/2026 18:48', 'TMK s’installe comme une appli, avec notifications et présentation. L’équipe peut relire les échanges, sans ton nom'],
   ['1.12', '31/12/2026 18:33', 'Conditions de vente et mentions légales complétées'],
   ['1.11', '31/12/2026 18:10', 'Petites améliorations d’affichage'],
-  ['1.10', '31/12/2026 18:15', 'Petites améliorations du contrôle des questions'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -42,6 +42,11 @@ async function freeLeft() { if (!user) return; const r = await call('tmk-chat', 
 { const q = new URLSearchParams(location.search), d = (q.get('de') || q.get('utm_source') || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); if (d && !store.get('source', null)) store.set('source', { d, le: Date.now() }); if (q.has('de')) { q.delete('de'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '')); } }
 async function origine() { const o = store.get('source', null); if (!o || !user || o.pour === user.id) return; if (Date.now() - o.le > 30 * 864e5) return store.set('source', null); const { error } = await sb.rpc('tmk_visit', { p_source: o.d }); if (!error) store.set('source', { ...o, pour: user.id }); }
 
+// Venu d'une pub ou d'un mail : pas de présentation, le tchat tout de suite et des questions qui partent en un appui (les 18 ans sont demandés à l'envoi).
+const DIRECT = !!store.get('source', null) && !seen() && !chats.length;
+const PRETES = ['🔥 Clashe mon pote toujours en retard', '💔 Pourquoi mon ex revient toujours ?', '😶 Dis-moi une vérité que personne n’ose dire', '💸 Riche avant 30 ans : possible ou du vent ?'];
+const accueilDirect = () => `<div class="hello"><div class="hero"><h2>Demande-lui ce que les autres IA esquivent.</h2><p>Touche une question, ou écris la tienne.</p></div><div class="ideas">${PRETES.map((q) => `<button data-prete="${esc(q.replace(/^\S+ /, ''))}">${q}</button>`).join('')}</div></div>`;
+
 // ── Affichage ──
 function paintSide() {
   $('list').innerHTML = chats.map((c) => `<div class="it ${c.id === id ? 'on' : ''}"><button data-open="${esc(c.id)}">${esc(c.title)}</button><button class="ic" data-del="${esc(c.id)}" aria-label="Supprimer ${esc(c.title)}">✕</button></div>`).join('');
@@ -59,7 +64,7 @@ function turnHtml(t, i, last) {
 }
 function paint() {
   paintSide(); const c = chat();
-  $('feed').innerHTML = !c?.turns.length ? `<div class="hello"><div class="hero"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale. À la voix ou avec une photo.</p></div><div class="ideas">${[['🔥 Clashe mon pote toujours en retard', 'Clashe mon pote qui arrive toujours en retard, en deux phrases'], ['💡 Démolis mon idée de business', 'Je vais te donner mon idée de business. Dis-moi franchement ce qui ne va pas. Mon idée : '], ['💔 Je reste ou je pars ?', 'Aide-moi à décider si je dois quitter la personne avec qui je suis, et prends position. Voici la situation : ']].map(([c, t]) => `<button data-idea="${esc(t)}">${c}</button>`).join('')}</div></div>`
+  $('feed').innerHTML = !c?.turns.length ? DIRECT && !chats.length ? accueilDirect() : `<div class="hello"><div class="hero"><h2>L’IA débridée.</h2><p>Dis-le comme tu le penses, elle répond sans morale. À la voix ou avec une photo.</p></div><div class="ideas">${[['🔥 Clashe mon pote toujours en retard', 'Clashe mon pote qui arrive toujours en retard, en deux phrases'], ['💡 Démolis mon idée de business', 'Je vais te donner mon idée de business. Dis-moi franchement ce qui ne va pas. Mon idée : '], ['💔 Je reste ou je pars ?', 'Aide-moi à décider si je dois quitter la personne avec qui je suis, et prends position. Voici la situation : ']].map(([c, t]) => `<button data-idea="${esc(t)}">${c}</button>`).join('')}</div></div>`
     : c.turns.map((t, i) => turnHtml(t, i, i === c.turns.length - 1)).join('');
   $('feed').scrollTop = $('feed').scrollHeight; Hist.montre($('feed'));
 }
@@ -323,6 +328,7 @@ const go = (next) => { busy?.abort(); speechSynthesis?.cancel(); id = next; side
 $('newChat').onclick = () => { go(null); $('text').focus(); };
 $('list').onclick = (e) => { const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]'); if (o) go(o.dataset.open); if (d && confirm('Supprimer cette discussion ?')) { const parti = chats.find((c) => c.id === d.dataset.del); if (busy && id === d.dataset.del) busy.abort(); chats = chats.filter((c) => c !== parti); save(); if (parti) Hist.supprime(parti); if (id === d.dataset.del) go(null); else paintSide(); } };
 $('feed').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const c = chat();
+  if (b.dataset.prete) { $('text').value = b.dataset.prete; grow(); return send(); }
   if (b.dataset.idea) { $('text').value = b.dataset.idea; grow(); $('text').focus(); }
   if (b.dataset.copy) navigator.clipboard.writeText(c.turns[b.dataset.copy].text).then(() => toast('Copié'), () => toast('Copie refusée'));
   if (b.dataset.say) { if (speechSynthesis.speaking) return speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(c.turns[b.dataset.say].text.replace(/[*_#`>|]/g, '')); u.lang = 'fr-FR'; speechSynthesis.speak(u); }
@@ -373,6 +379,6 @@ session().then(() => { origine().catch(() => {}); }).then(refresh).then(async ()
   if (q.has('annule')) { history.replaceState(null, '', '/'); const o = store.get('achat', null); if (o?.id && chats.some((c) => c.id === o.id)) go(o.id); store.set('achat', null); toast('Paiement annulé. Rien n’a été débité.'); }
   if (q.has('appli')) history.replaceState(null, '', '/');
   if (q.has('paye')) { history.replaceState(null, '', '/'); await paid(); }
-  else if (!seen() && !chats.length && !account.adult_at && !dlg.open) tour();
+  else if (!DIRECT && !seen() && !chats.length && !account.adult_at && !dlg.open) tour();
   Hist.sync(true); Push.sync(user.id).catch(() => {});
 }).catch(() => problem('TMK ne se connecte pas.', 'Réessayer', () => location.reload()));
