@@ -1,8 +1,18 @@
 // Mode Séduction : sept personnages inventés, tous adultes. Le caractère est écrit côté serveur (PERSOS dans persos.ts), les photos sont prêtes d'avance.
 const BASE = 'https://noqtcanisopyayehyjax.supabase.co/storage/v1/object/public/tmk-profils/';
-const VUES = { 1: 'Portrait', cafe: 'Au café', soiree: 'En soirée', plage: 'À la plage' };
-/** Photos gardées pour plus tard : envoyées au fil de la discussion (mêmes noms que SECRETES dans persos.ts). */
-export const SECRETES = { lucie: ['ascenseur', 'jazz', 'taxi', 'opera'], ines: ['bougie', 'echelle', 'train', 'bal'], jade: ['boite', 'moto', 'karaoke', 'toit'], romy: ['pluie', 'manege', 'basse', 'pigeon'], carla: ['cabriolet', 'cave', 'piano', 'gala'], maxime: ['ski', 'voilier', 'cheminee', 'costume'], theo: ['loge', 'fleurs', 'piste', 'cabaret'] };
+const VUES = { 1: 0, cafe: 0, plage: 0, soiree: 1 };
+const NIVEAUX = ['🙂 Complice', '😏 Charme', '🔥 Intense'];
+/** Photos gardées pour plus tard, par niveau : envoyées au fil de la discussion, dans cet ordre (même ordre que SECRETES dans persos.ts). */
+const RANGS = {
+  lucie: ['cuisine marche', 'ascenseur jazz bureau bar opera tango', 'taxi orage regard'],
+  ines: ['tarte velo echelle musee', 'train concert bal valse', 'bougie fenetre regard'],
+  jade: ['garde kebab karaoke concert', 'boite billard flipper toit', 'moto voiture regard'],
+  romy: ['atelier crepe bowling pigeon', 'manege rollers basse velours', 'pluie orage regard'],
+  carla: ['marche cuisine', 'cabriolet bureau piano hotel gala terrasse', 'cave nuit regard'],
+  maxime: ['cafetiere chien ski bois', 'voilier guitare costume smoking', 'cheminee tempete regard'],
+  theo: ['brunch friperie fleurs loge', 'piste cabaret velours piano', 'tapis pluie regard'],
+};
+export const SECRETES = Object.fromEntries(Object.entries(RANGS).map(([k, l]) => [k, l.join(' ').split(' ')]));
 export const PROFILS = {
   lucie: { nom: 'Lucie', age: 29, metier: 'Assistante de direction', style: 'Séductrice', emoji: '😏', mot: 'Moi, j’adore séduire. Et je gagne souvent.', aime: ['Les regards appuyés', 'La répartie', 'Les dîners tard'], fuit: 'Les « wesh, ça va ? »', salut: 'Tiens, tu as choisi mon profil. Bon goût. 😏\n\nMoi c’est Lucie, 29 ans, assistante de direction : le jour je gère un patron, le soir je choisis avec qui je parle. Tu as trois messages pour me donner envie de rester. Commence par ton prénom. Et dis-moi : je peux t’appeler bébé ?' },
   ines: { nom: 'Inès', age: 27, metier: 'Libraire', style: 'Réservée', emoji: '🙈', mot: 'Je rougis vite. Mais je réponds toujours.', aime: ['Les lettres', 'Les silences', 'Les gens patients'], fuit: 'Ceux qui foncent', salut: 'Euh… bonjour. 🙈\n\nJe suis Inès, 27 ans, je tiens une petite librairie. Je suis un peu timide au début, alors vas-y doucement. Qu’est-ce qui t’a donné envie de m’écrire ? Et… tu t’appelles comment ?' },
@@ -27,19 +37,21 @@ export function sansGestes(s, fini = true) {
 }
 export const sansPhotos = (s) => s.replace(TAG, '').trim();
 /** Après mise en forme : la balise devient une photo ; une balise encore incomplète est cachée. */
-export const avecPhotos = (h) => h.replace(TAG, (x, p, v) => PROFILS[p] && (VUES[v] || SECRETES[p].includes(v)) ? `<img class="ph" src="${url(p, v)}" alt="Photo de ${PROFILS[p].nom}" width="224" height="300">` : '').replace(/\[pho?t?o?(:[a-z1-]*)?(?=<|$)/g, '');
+export const avecPhotos = (h) => h.replace(TAG, (x, p, v) => PROFILS[p] && (v in VUES || SECRETES[p].includes(v)) ? `<img class="ph" src="${url(p, v)}" alt="Photo de ${PROFILS[p].nom}" width="224" height="300">` : '').replace(/\[pho?t?o?(:[a-z1-]*)?(?=<|$)/g, '');
 export const etiquette = () => '<button class="modsed" data-seduction>😏 Mode séduction</button>';
 /** Choix du profil, ouvert par l'étiquette. */
 export const profils = (o) => { o.open(`<button class="ic x" data-close aria-label="Fermer">✕</button><h2>😏 Mode séduction</h2><p class="met">Choisis avec qui tu parles.</p><div class="pros">${Object.entries(PROFILS).map(([k, p]) => `<button data-profil="${k}"><img src="${mini(k)}" alt="" width="96" height="128"><b>${p.nom}, ${p.age}</b><small>${p.style}</small></button>`).join('')}</div><p class="tiny">Personnages inventés, joués par une IA.</p>`, 'fiche'); document.querySelectorAll('#dlg [data-profil]').forEach((b) => { b.onclick = () => fiche(b.dataset.profil, o); }); };
 export function fiche(k, { open, parler, discussions }) {
   // Nettes : les deux premières, puis celles qu'elle a déjà envoyées dans une discussion.
-  const vues = [...Object.keys(VUES), ...SECRETES[k]], recues = new Set(discussions().filter((c) => persoDe(c) === k).flatMap((c) => c.turns).flatMap((t) => t.role === 'assistant' ? [...t.text.matchAll(TAG)].map((m) => m[2]) : []));
+  const niveau = (v) => VUES[v] ?? RANGS[k].findIndex((l) => l.split(' ').includes(v)), vues = [...Object.keys(VUES), ...SECRETES[k]].sort((a, b) => niveau(a) - niveau(b)), recues = new Set(discussions().filter((c) => persoDe(c) === k).flatMap((c) => c.turns).flatMap((t) => t.role === 'assistant' ? [...t.text.matchAll(TAG)].map((m) => m[2]) : []));
   const p = PROFILS[k], l = Object.keys(PROFILS), autre = l[(l.indexOf(k) + 1) % l.length];
-  open(`<button class="ic x" data-close aria-label="Fermer">✕</button><div class="gal">${vues.map((v, i) => { const net = i < 2 || recues.has(v), im = `<img src="${url(k, v)}" alt="${net ? `Photo de ${p.nom}` : ''}" width="224" height="300" ${i > 1 ? 'loading="lazy"' : ''}>`; return net ? im : `<button class="flou" data-flou>${im}<span>🔒<b>Parle-lui pour la voir</b></span></button>`; }).join('')}</div>
+  open(`<button class="ic x" data-close aria-label="Fermer">✕</button><div class="niv">${NIVEAUX.map((n, i) => `<button data-niv="${i}"${i ? '' : ' class="on"'}>${n}</button>`).join('')}</div><div class="gal">${vues.map((v, i) => { const n = niveau(v), un = i === vues.findIndex((x) => niveau(x) === n) ? ` data-n="${n}"` : '', net = i < 2 || recues.has(v), im = `<img src="${url(k, v)}" alt="${net ? `Photo de ${p.nom}` : ''}" width="224" height="300" ${i > 1 ? 'loading="lazy"' : ''}${net ? un : ''}>`; return net ? im : `<button class="flou" data-flou${un}>${im}<span>🔒<b>Parle-lui pour la voir</b></span></button>`; }).join('')}</div>
     <h2>${p.nom}, ${p.age} ans <span class="sty">${p.emoji} ${p.style}</span></h2><p class="met">${p.metier}</p><p class="mot">« ${p.mot} »</p>
     <ul class="crit">${p.aime.map((a) => `<li>💚 ${a}</li>`).join('')}<li>🚫 ${p.fuit}</li></ul>
     <button class="go" id="parler">Parler à ${p.nom}</button><div class="suite"><button class="alt" id="tous">Tous les profils</button><button class="alt" id="autre">${PROFILS[autre].nom} ›</button></div><p class="tiny">Personnage inventé, joué par une IA. Photos créées par IA.</p>`, 'fiche');
   document.getElementById('dlg').scrollTop = 0;
+  const gal = document.querySelector('#dlg .gal'), bs = [...document.querySelectorAll('#dlg [data-niv]')], ou = (i) => gal.querySelector(`[data-n="${i}"]`).offsetLeft - gal.firstElementChild.offsetLeft;
+  bs.forEach((b, i) => { b.onclick = () => gal.scrollTo({ left: ou(i), behavior: 'smooth' }); }); gal.onscroll = () => { const a = [2, 1, 0].find((i) => gal.scrollLeft >= ou(i) - 20) ?? 0; bs.forEach((b, i) => b.classList.toggle('on', i === a)); };
   document.getElementById('tous').onclick = () => profils({ open, parler, discussions });
   document.getElementById('parler').onclick = () => parler(k); document.getElementById('autre').onclick = () => fiche(autre, { open, parler, discussions });
   document.querySelectorAll('[data-flou]').forEach((b) => { b.onclick = () => parler(k); });

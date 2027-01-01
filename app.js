@@ -2,15 +2,16 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { marked } from 'https://cdn.jsdelivr.net/npm/marked@15.0.7/+esm';
 import DOMPurify from 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.24';
-import { avecPhotos, etiquette, persoDe, profils, PROFILS, sansGestes, sansPhotos } from './seduction.js?v=1.24';
-import { changements, coupe, Docs, sansDoc } from './docs.js?v=1.24';
-import { dictee } from './voix.js?v=1.24';
-import { Hist } from './historique.js?v=1.24';
+import { Install, paintApp, Push, seen, setup, tour } from './bienvenue.js?v=1.25';
+import { avecPhotos, etiquette, persoDe, profils, PROFILS, sansGestes, sansPhotos } from './seduction.js?v=1.25';
+import { changements, coupe, Docs, sansDoc } from './docs.js?v=1.25';
+import { dictee } from './voix.js?v=1.25';
+import { Hist } from './historique.js?v=1.25';
 
 // Version : à augmenter à chaque mise en ligne, avec une ligne ci-dessous (8 au plus) ET `?v=` dans index.html, admin/index.html et les imports de bienvenue.js, voix.js et historique.js.
-const VERSION = '1.24';
+const VERSION = '1.25';
 const VERSIONS = [
+  ['1.25', '01/01/2027 18:25', 'Séduction : 15 photos par profil, rangées en trois niveaux'],
   ['1.24', '01/01/2027 18:10', 'Séduction : plus de gestes racontés, seulement des paroles, et un ton plus aguicheur'],
   ['1.23', '01/01/2027 17:30', 'Documents : joins un Word ou un PDF, TMK le modifie et te le rend en Word'],
   ['1.22', '01/01/2027 16:50', 'Deux photos refaites'],
@@ -18,8 +19,6 @@ const VERSIONS = [
   ['1.20', '01/01/2027 16:40', 'Mode Séduction : cinq profils à qui parler, qui t’envoient leurs photos'],
   ['1.19', '01/01/2027 16:10', 'Bas de page allégé'],
   ['1.18', '01/01/2027', 'Arrivée directe sur le tchat, avec des questions prêtes à envoyer'],
-  ['1.17', '31/12/2026 20:50', 'Petites améliorations'],
-  ['1.16', '31/12/2026 20:25', 'Le nombre de questions gratuites est affiché dès l’arrivée'],
 ];
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
