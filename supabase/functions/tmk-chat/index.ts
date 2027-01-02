@@ -43,8 +43,8 @@ Deno.serve(async (req) => {
     if (restent < 1) { const { data } = await db.rpc("tmk_free_left", { p_user: user.id, p_anon: !!user.is_anonymous, p_ip, p_device }); restent = data ? data[0] + data[1] : -1; }
   }
   const cadeau = !voulue?.la && restent === (kind === "paid" ? 3 : 1), combien = turns.filter((x) => x.role === "user").length;
-  const reste = !perso || !voulue ? [] : cadeau ? resteDe(perso, vues, combien, 2) : resteDe(perso, vues, combien, voulue.n, ajouts ?? []), deja = perso && creer ? creees(perso, vues, ajouts ?? []) : [];
-  const avecNote = (l: typeof turns) => !perso ? l : voulue?.la ? (reste.length ? rappelPhoto(l, perso, reste, creer) : rappelVide(l, creer)) : cadeau ? rappelCadeau(l, perso, reste) : restent === 0 ? rappelFin(l) : l;
+  const reste = !perso || !voulue ? [] : cadeau ? resteDe(perso, vues, combien, 2) : resteDe(perso, vues, combien, voulue.n, ajouts ?? [], voulue.chaud), deja = perso && creer ? creees(perso, vues, ajouts ?? []) : [];
+  const avecNote = (l: typeof turns) => !perso ? l : voulue?.la ? (reste.length ? rappelPhoto(l, perso, reste, creer, voulue.chaud) : rappelVide(l, creer, voulue.chaud)) : cadeau ? rappelCadeau(l, perso, reste) : restent === 0 ? rappelFin(l) : l;
   const messages = toMessages(withDoc(turns, doc)), dits = perso ? toMessages(avecNote(rappelLangue(turns, perso))) : messages;
   const call = (payload: Record<string, unknown>, signal: AbortSignal) => fetch(API, { method: "POST", signal, headers, body: JSON.stringify({ ...payload, venice_parameters: { include_venice_system_prompt: false, strip_thinking_response: true, disable_thinking: true, enable_web_search: "off" } }) });
 
@@ -88,7 +88,7 @@ Deno.serve(async (req) => {
           await db.rpc("tmk_spend", { p_user: user.id, p_asked: 0, p_refused: 1, p_cost: spent, p_free: kind === "free" }); await note(); c.close(); return;
         }
         const today = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeZone: "Europe/Paris" }).format(new Date());
-        const system = { role: "system", content: perso ? persoPrompt(today, perso, vues, combien, setting("seduction"), setting(`seduction_${perso}`), ajouts ?? [], cadeau ? 2 : voulue?.n ?? 0, creer) : systemPrompt(today, setting("prompt"), setting("regles"), setting("fixe")) + `\n\n${PAPIERS}${doc ? `\n${DOC_RULES}` : ""}` };
+        const system = { role: "system", content: perso ? persoPrompt(today, perso, vues, combien, setting("seduction"), setting(`seduction_${perso}`), ajouts ?? [], cadeau || voulue?.chaud ? 2 : voulue?.n ?? 0, creer) : systemPrompt(today, setting("prompt"), setting("regles"), setting("fixe")) + `\n\n${PAPIERS}${doc ? `\n${DOC_RULES}` : ""}` };
         // Écrit la réponse d'un modèle. « guard » : le début est retenu, et rien n'est montré si un relais est préférable.
         const answer = async (m: Model, guard: boolean) => {
           const s = { input: 0, output: 0, error: false }; const one = new AbortController(); const stop = () => one.abort();

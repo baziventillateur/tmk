@@ -61,7 +61,7 @@ test('séduction : mêmes personnages des deux côtés, adultes, limites fixes',
   assert.deepEqual(vuesDe([{ role: 'assistant', text: 'x [photo:jade-cafe]' }]), ['cafe']); assert.doesNotMatch(persoPrompt('x', 'jade', ['cafe']), /jade-cafe/);
   const { SECRETES: S1 } = await import('../supabase/functions/_shared/persos.ts'), { SECRETES: S2 } = await import('../seduction.js');
   for (const k of Object.keys(S2)) assert.deepEqual(S1[k].map(([v]) => v), S2[k]);
-  for (const k of Object.keys(S2)) assert.equal(S2[k].length, (['maxime', 'theo'].includes(k) ? 11 : 13));
+  for (const k of Object.keys(S2)) assert.equal(S2[k].length, (['maxime', 'theo'].includes(k) ? 11 : 16));
   assert.doesNotMatch(persoPrompt('x', 'jade', [], 1), /jade-garde/); assert.match(persoPrompt('x', 'jade', [], 2), /jade-garde/); assert.doesNotMatch(persoPrompt('x', 'jade', [], 20), /jade-regard/); assert.match(persoPrompt('x', 'jade', [], 22), /jade-regard/);
   assert.equal(persoOf('toString'), null); assert.equal(persoDe({ turns: [{ role: 'assistant', text: '[photo:lucie-1]\n\nSalut' }] }), 'lucie'); assert.equal(persoDe({ turns: [{ role: 'user', text: '[photo:lucie-1]' }] }), null);
   assert.match(avecPhotos('<p>ok</p><p>[photo:jade-cafe]</p>'), /<img class="ph"/); assert.equal(avecPhotos('<p>[photo:jade-nue]</p>'), '<p></p>'); assert.equal(avecPhotos('<p>ok [photo:ja</p>'), '<p>ok </p>'); assert.equal(sansPhotos('a [photo:jade-cafe]'), 'a');
@@ -123,15 +123,15 @@ test('lecture : morceaux, parole et voix', async () => {
 test('séduction : photo demandée, photo envoyée', async () => {
   const { demandes, resteDe, trieBalises, persoPrompt, rappelPhoto } = await import('../supabase/functions/_shared/persos.ts');
   const u = (...l) => l.flatMap((text) => [{ role: 'user', text }, { role: 'assistant', text: 'x' }]).slice(0, -1);
-  assert.deepEqual(demandes(u('Envoi une ou tes sexy', 'Oui', 'Vazy', 'Vazy')), { n: 4, la: true, insiste: true });
-  assert.deepEqual(demandes(u('Salut', 'Aller envoi')), { n: 1, la: true, insiste: false }); assert.equal(demandes(u('Salut', 'Oui')).la, false);
+  assert.deepEqual(demandes(u('Envoi une ou tes sexy', 'Oui', 'Vazy', 'Vazy')), { chaud: true, n: 4, la: true, insiste: true });
+  assert.deepEqual(demandes(u('Salut', 'Aller envoi')), { chaud: false, n: 1, la: true, insiste: false }); assert.equal(demandes(u('Salut', 'Oui')).la, false);
   assert.equal(demandes(u('photo', 'j’ai 16 ans, photo')).insiste, false); assert.equal(demandes(u('photo', 'arrête les photos')).la, false);
-  assert.equal(resteDe('ines', [], 2, 2)[0][0], 'regard'); assert.equal(resteDe('ines', [], 2, 1)[0][0], 'guipure'); assert.equal(resteDe('ines', [], 1)[0][0], 'cafe');
-  const a = [{ perso: 'ines', vue: 'xabcdefg', niveau: 3, texte: 'abc' }]; assert.ok(!resteDe('ines', [], 6, 5, a).some(([v]) => v === 'xabcdefg')); assert.ok(resteDe('ines', [], 24, 0, a).some(([v]) => v === 'xabcdefg'));
+  assert.equal(resteDe('ines', [], 2, 2)[0][0], 'cuir'); assert.equal(resteDe('ines', [], 2, 1)[0][0], 'guipure'); assert.equal(resteDe('ines', [], 1)[0][0], 'cafe');
+  const a = [{ perso: 'ines', vue: 'xabcdefg', niveau: 3, texte: 'abc' }]; assert.ok(!resteDe('ines', [], 6, 5, a).some(([v]) => v === 'xabcdefg')); assert.ok(resteDe('ines', [], 30, 0, a).some(([v]) => v === 'xabcdefg'));
   const r = resteDe('ines', [], 2, 2), lis = (s, f = false) => { const t = trieBalises('ines', r); return [...s].map(t.pousse).join('') + t.fin(f); };
-  assert.equal(lis('La voilà.\n\n[photo:ines-lumiere]'), 'La voilà.\n\n[photo:ines-regard]'); assert.equal(lis('[photo:ines-valse] [photo:ines-tarte]'), '[photo:ines-valse] ');
-  assert.equal(lis('[ok] a', true), '[ok] a\n\n[photo:ines-regard]'); assert.equal(lis('x [photo:ines-va'), 'x [photo:ines-regard]'); assert.equal(lis('rien'), 'rien');
-  assert.doesNotMatch(persoPrompt('x', 'ines', [], 2, '', '', [], 1), /Tu gardes d'autres/); assert.match(rappelPhoto(u('photo'), 'ines', r)[0].text, /\[photo:ines-regard\]/);
+  assert.equal(lis('La voilà.\n\n[photo:ines-lumiere]'), 'La voilà.\n\n[photo:ines-cuir]'); assert.equal(lis('[photo:ines-valse] [photo:ines-tarte]'), '[photo:ines-valse] ');
+  assert.equal(lis('[ok] a', true), '[ok] a\n\n[photo:ines-cuir]'); assert.equal(lis('x [photo:ines-va'), 'x [photo:ines-cuir]'); assert.equal(lis('rien'), 'rien');
+  assert.doesNotMatch(persoPrompt('x', 'ines', [], 2, '', '', [], 1), /Tu gardes d'autres/); assert.match(rappelPhoto(u('photo'), 'ines', r)[0].text, /\[photo:ines-cuir\]/);
 });
 test('séduction : photo créée à la demande', async () => {
   const { trieBalises, resteDe, creees, ordre, SECRETES, persoPrompt, rappelFin, estMineur } = await import('../supabase/functions/_shared/persos.ts');
@@ -148,4 +148,11 @@ test('séduction : jamais deux fois la même photo', async () => {
   assert.deepEqual(envoyees(c), ['regard', 'valse']); const v = dejaVues(c.turns.slice(-30), envoyees(c)); assert.ok(v.includes('regard') && v.includes('valse'));
   assert.ok(!resteDe('ines', v, 30, 5).some(([x]) => v.includes(x))); assert.deepEqual(dejaVues([], ['<x>', 3, 'cafe']), ['cafe']); assert.deepEqual(dejaVues([], null), []);
   assert.deepEqual(resteDe('ines', [...SECRETES.ines.map(([x]) => x), 'cafe', 'soiree', 'plage'], 30, 5), []); assert.match(rappelVide([{ text: 'photo' }], true)[0].text, /toutes les tiennes/);
+});
+test('séduction : niveau Glamour', async () => {
+  const { resteDe, demandes, SECRETES } = await import('../supabase/functions/_shared/persos.ts'), C = await import('../seduction.js');
+  for (const k of Object.keys(C.PROFILS)) assert.deepEqual(C.SECRETES[k], SECRETES[k].map(([v]) => v));
+  const c = demandes([{ role: 'user', text: 'Photo coquine de toi' }]); assert.ok(c.chaud && c.la); assert.equal(demandes([{ role: 'user', text: 'photo coquine' }, { role: 'user', text: 'encore' }]).chaud, true); assert.equal(demandes([{ role: 'user', text: 'une photo au ski' }]).chaud, false);
+  const l = resteDe('victoria', [], 1, 1, [], true).map(([v]) => v); assert.deepEqual(l.slice(0, 3), ['cuir', 'satin', 'dosnu']); assert.ok(!['pizza', 'pyjama', 'chien', 'casting', 'cafe', 'plage'].some((v) => l.includes(v)));
+  assert.equal(C.vuesDe('victoria').at(-1)[1], 4); assert.equal(C.vuesDe('theo').at(-1)[1], 2);
 });
